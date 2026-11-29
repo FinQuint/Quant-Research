@@ -33,6 +33,11 @@ class ModelEscalation(Exception):
         self.reason, self.model, self.errors = reason, model, tuple(errors)
 
 
+def failed_model_calls(caller, exc):
+    """Calls consumed before a ModelEscalation: 1 + max_repairs on schema failure, 1 on refusal, 0 otherwise."""
+    return (1 + caller.max_repairs) if exc.errors else (1 if exc.model else 0)
+
+
 @dataclass(frozen=True)
 class ModelResult:
     output: object

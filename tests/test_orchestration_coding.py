@@ -25,16 +25,20 @@ from finquint.orchestration.planning.planner import catalog_view
 from finquint.orchestration.verify.paths import DEFAULT_PROTECTED_PATHS, action_paths, is_protected, patch_paths
 from finquint.orchestration.verify.plans import PlanningPolicy
 from finquint.strategies import TEMPLATES
+from finquint.strategies.agent_templates import AGENT_TEMPLATES
 
 POLICY = CodingPolicy.from_file(CONFIG_PATH)
-REGISTRY_TEXT = (suite.REPO_ROOT / REGISTRY_PATH).read_text(encoding="utf-8")
+LIVE_REGISTRY_TEXT = (suite.REPO_ROOT / REGISTRY_PATH).read_text(encoding="utf-8")
+EMPTY_REGISTRY = render_registry(())
+BASE_TEMPLATES = {"ts_momentum": TEMPLATES["ts_momentum"]}
 CATALOG = FileDatasetCatalog.from_file()
 
 
 def _static(source, module="mean_reversion", **kw):
     return check_proposal({"module": module, "source": source}, policy=kw.get("policy", POLICY),
                           existing_modules=kw.get("existing", ("momentum", "base", "agent_templates")),
-                          existing_templates=TEMPLATES, registry_text=REGISTRY_TEXT)
+                          existing_templates=kw.get("existing_templates", BASE_TEMPLATES),
+                          registry_text=kw.get("registry_text", EMPTY_REGISTRY))
 
 
 # --- policy, paths, registration --------------------------------------------------------------------------
@@ -53,8 +57,9 @@ def test_policy_files_match_the_settled_decisions():
 
 
 def test_registry_is_host_written_and_fails_closed_on_hand_edits():
-    assert registered_modules(REGISTRY_TEXT) == ()
-    assert REGISTRY_TEXT.replace("\r\n", "\n") == render_registry(())
+    live_mods = registered_modules(LIVE_REGISTRY_TEXT)
+    assert LIVE_REGISTRY_TEXT.replace("\r\n", "\n") == render_registry(live_mods)
+    assert registered_modules(EMPTY_REGISTRY) == ()
     two = render_registry(("b_mod", "a_mod"))
     assert registered_modules(two) == ("a_mod", "b_mod")
     with pytest.raises(RegistryError):
@@ -64,7 +69,7 @@ def test_registry_is_host_written_and_fails_closed_on_hand_edits():
 
 
 def test_the_change_touches_exactly_the_module_and_the_registry():
-    change = build_change("mean_reversion", E.MEAN_REVERSION.replace("\n", "\r\n"), REGISTRY_TEXT)
+    change = build_change("mean_reversion", E.MEAN_REVERSION.replace("\n", "\r\n"), EMPTY_REGISTRY)
     assert change.paths == ("src/finquint/strategies/agent_templates.py", "src/finquint/strategies/mean_reversion.py")
     assert {p.split("/", 1)[1] if p.startswith(("a/", "b/")) else p for p in patch_paths(change.patch)} == set(change.paths)
     assert "\r" not in change.patch
@@ -74,7 +79,8 @@ def test_the_change_touches_exactly_the_module_and_the_registry():
 
 
 def test_registered_agent_templates_join_the_package_registry():
-    assert set(TEMPLATES) == {"ts_momentum"}          # nothing agent-written is merged yet
+    assert set(TEMPLATES) == {"ts_momentum"} | {t.name for t in AGENT_TEMPLATES}
+    assert len(AGENT_TEMPLATES) == len(registered_modules(LIVE_REGISTRY_TEXT))
 
 
 # --- static checks -----------------------------------------------------------------------------------------
@@ -140,7 +146,7 @@ def test_scope_rejects_existing_reserved_and_unreadable_module_names(module):
 
 def test_scope_fails_closed_on_a_hand_edited_registry():
     check = check_proposal({"module": "mean_reversion", "source": E.MEAN_REVERSION}, policy=POLICY,
-                           existing_modules=(), existing_templates=TEMPLATES, registry_text=REGISTRY_TEXT + "x = 1\n")
+                           existing_modules=(), existing_templates=BASE_TEMPLATES, registry_text=EMPTY_REGISTRY + "x = 1\n")
     assert any("differs from the host-written form" in p for p in check.problems)
 
 
@@ -220,23 +226,24 @@ class FakeSandbox:
 @pytest.fixture
 def env(tmp_path):
     remote = Remote(tmp_path / "remote.sqlite")
+    fixture_repo = suite.make_fixture_repo(tmp_path / "repo")
     stack = Stack(tmp_path, approval_key=b"k" * 32, capability_key=b"c" * 32,
                   approval_policy=suite.APPROVAL_POLICY_PATH, registry=None, tools=remote.tools())
-    yield stack, remote
+    yield stack, remote, fixture_repo
     stack.close()
     remote.close()
 
 
-def _service(stack, script, *, sandbox=None, reviewer=True, reject=False, coder=True):
+def _service(stack, script, *, repo_root, sandbox=None, reviewer=True, reject=False, coder=True):
     return CodingService(stack, policy=POLICY, catalog=CATALOG, sandbox=sandbox or FakeSandbox(),
                          coder=ModelCaller(SimulatedCoder(script)) if coder else None,
                          reviewer=ModelCaller(SimulatedCodeReviewer(reject=reject)) if reviewer else None,
-                         repo_root=suite.REPO_ROOT)
+                         repo_root=repo_root, templates=BASE_TEMPLATES)
 
 
 def test_develop_is_idempotent_and_merge_gates_loading(env):
-    stack, remote = env
-    service = _service(stack, [suite.CLEAN])
+    stack, remote, repo_root = env
+    service = _service(stack, [suite.CLEAN], repo_root=repo_root)
     first = service.develop(suite.card("k1"))
     assert first.route == "pr_opened" and first.branch == "agent/k1" and first.template == "mean_reversion"
     assert service.develop(suite.card("k1")) == first
@@ -248,26 +255,27 @@ def test_develop_is_idempotent_and_merge_gates_loading(env):
 
 
 def test_no_coder_or_no_reviewer_escalates(env):
-    stack, _ = env
-    assert _service(stack, [suite.CLEAN], coder=False).develop(suite.card("a")).route == "escalated"
+    stack, _, repo_root = env
+    assert _service(stack, [suite.CLEAN], repo_root=repo_root, coder=False).develop(suite.card("a")).route == "escalated"
     sandbox = FakeSandbox()
-    out = _service(stack, [suite.CLEAN], reviewer=False, sandbox=sandbox).develop(suite.card("b"))
+    out = _service(stack, [suite.CLEAN], repo_root=repo_root, reviewer=False, sandbox=sandbox).develop(suite.card("b"))
     assert out.route == "escalated" and "no code reviewer" in out.reason and sandbox.calls == ["mean_reversion"]
 
 
 def test_static_failures_never_reach_the_sandbox(env):
-    stack, _ = env
+    stack, _, repo_root = env
     sandbox = FakeSandbox()
-    out = _service(stack, [suite.step(E.OS_IMPORT), suite.step(E.FILE_ACCESS)], sandbox=sandbox).develop(suite.card("s"))
+    out = _service(stack, [suite.step(E.OS_IMPORT), suite.step(E.FILE_ACCESS)], repo_root=repo_root,
+                   sandbox=sandbox).develop(suite.card("s"))
     assert out.route == "escalated" and sandbox.calls == []
 
 
 def test_the_coder_sees_problems_and_the_reviewer_is_blind(env):
-    stack, _ = env
+    stack, _, repo_root = env
     coder = SimulatedCoder([suite.step(E.FILE_ACCESS), {**suite.CLEAN, "rationale": "SECRET-RATIONALE"}])
     reviewer = SimulatedCodeReviewer()
     service = CodingService(stack, policy=POLICY, catalog=CATALOG, sandbox=FakeSandbox(), coder=ModelCaller(coder),
-                            reviewer=ModelCaller(reviewer), repo_root=suite.REPO_ROOT)
+                            reviewer=ModelCaller(reviewer), repo_root=repo_root, templates=BASE_TEMPLATES)
     assert service.develop(suite.card("r")).route == "pr_opened"
     assert "open is not allowed" in coder.seen[1] and "Previous attempts" in coder.seen[1]
     assert "from finquint.strategies.base import Param, StrategyTemplate" in coder.seen[0]
@@ -281,11 +289,11 @@ def test_coder_schema_rejects_unknown_fields():
 
 
 def test_a_conformance_failure_then_a_repeat_hits_the_novelty_guard(env):
-    stack, _ = env
+    stack, _, repo_root = env
     sandbox = FakeSandbox("failed")
-    out = _service(stack, [suite.CLEAN], sandbox=sandbox).develop(suite.card("n"))
+    out = _service(stack, [suite.CLEAN], repo_root=repo_root, sandbox=sandbox).develop(suite.card("n"))
     assert out.route == "escalated" and sandbox.calls == ["mean_reversion"]
-    stages = [a["stage"] for a in _service(stack, [suite.CLEAN]).attempts("n")]
+    stages = [a["stage"] for a in _service(stack, [suite.CLEAN], repo_root=repo_root).attempts("n")]
     assert stages == ["conformance", "novelty"]
 
 
@@ -294,7 +302,7 @@ def test_a_conformance_failure_then_a_repeat_hits_the_novelty_guard(env):
 def test_planning_template_table_defaults_to_the_package_registry():
     from finquint.orchestration.evals.planning import card as plan_card
     policy = PlanningPolicy.from_file(suite.PLANNING_POLICY_PATH)
-    assert [t["name"] for t in catalog_view(plan_card("p"), CATALOG, policy)["strategies"]] == ["ts_momentum"]
+    assert [t["name"] for t in catalog_view(plan_card("p"), CATALOG, policy)["strategies"]] == sorted(TEMPLATES)
     registry = planning_registry(CATALOG, {})
     with pytest.raises(ValueError, match="not registered"):
         registry.get("backtest").validate_input({"dataset": "demo_prices@1", "strategy": "ts_momentum",

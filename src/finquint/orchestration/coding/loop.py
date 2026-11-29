@@ -20,12 +20,12 @@ from finquint.autonomous.models import canonical, digest
 from finquint.strategies.base import StrategyTemplate
 
 from ..gate.decide import ActionStatus, CheckResult, ProposedAction
-from ..models.core import ModelEscalation
+from ..models.core import ModelEscalation, failed_model_calls
 from ..models.socket import ModelRequest, Segment, SegmentRole
 from ..recovery.agents import VALIDATOR_SCHEMA, verdict_problems
 from ..tools.ledger import EffectStatus
 from .proposal import REGISTRY_PATH, STRATEGIES_DIR, normalize
-from .static import check_proposal
+from .static import MAX_DESCRIPTION, check_proposal
 
 CODING_ESCALATION = "coding_escalation"
 
@@ -46,7 +46,7 @@ The module contract (checked by code; a module that breaks a rule is rejected an
 - Reply with "module" (a new lowercase module name not in the existing list) and "source" (the whole module). You never write any other file: the host registers the template.
 - Imports only at module level and only these: {imports}.
 - Define one strategy class (no base classes, no decorators) with __init__(self, symbol, <every template parameter as a keyword argument with its default>) and on_bar(self, context). context has timestamp, bars, history (a DataFrame of bars up to now: timestamp, symbol, open, close), cash, positions (symbol -> quantity) and equity. on_bar returns a tuple of MarketOrder(order_id, symbol, quantity, context.timestamp) (quantity is the signed change in position); orders fill at the next bar's open.
-- End with TEMPLATE = StrategyTemplate("<template name>", "<one-paragraph description>", {{"<param>": Param("integer"|"number", minimum, maximum, default) or Param("boolean", default=...)}}, <StrategyClass>) using literal values only.
+- End with TEMPLATE = StrategyTemplate("<template name>", "<one-paragraph description, at most {max_description} characters>", {{"<param>": Param("integer"|"number", minimum, maximum, default) or Param("boolean", default=...)}}, <StrategyClass>) using literal values only.
 - Decide only from context; keep no state that outlives one strategy instance (no mutable class attributes). The same data must always give the same orders.
 - Not allowed: file, network, process or OS access, eval/exec/compile, getattr/setattr, type/id/object/super, print, global/nonlocal, dunder attributes other than __init__, randomness, module-level code other than imports, definitions and literal constants. At most {max_lines} lines.
 - If the card cannot be met by a new template on these terms, reply with "escalate" (a reason) and no module.
@@ -116,11 +116,12 @@ class CodingService:
     (default: the package registry)."""
 
     def __init__(self, stack, *, policy, catalog, sandbox, coder=None, reviewer=None, repo_root=None,
-                 templates=None, clock=time.time):
+                 templates=None, clock=time.time, coder_system=None):
         self.stack, self.policy, self.catalog, self.sandbox = stack, policy, catalog, sandbox
         self.coder, self.reviewer, self.clock = coder, reviewer, clock
         self.repo_root = Path(repo_root) if repo_root is not None else Path(__file__).resolve().parents[4]
         self.templates = strategies.TEMPLATES if templates is None else templates
+        self.coder_system = CODER_SYSTEM if coder_system is None else coder_system
         self.db, self.audit = stack.db, stack.audit
         self.db.executescript(_SCHEMA)
         self.db.commit()
@@ -194,7 +195,7 @@ class CodingService:
             try:
                 result = self.coder.call(request)
             except ModelEscalation as exc:
-                self._calls(run_id, (1 + self.coder.max_repairs) if exc.errors else (1 if exc.model else 0))
+                self._calls(run_id, failed_model_calls(self.coder, exc))
                 self._attempt(run_id, attempt, None, "model", exc.errors, "model_escalated", exc.model)
                 return self._escalate(run_id, f"coding agent: {exc.reason}", {"attempts": history})
             except RetryableError as exc:
@@ -243,7 +244,8 @@ class CodingService:
     def _coder_request(self, card, history, attempt):
         imports = ", ".join(f"{m}" if names == "*" else f"from {m} import {', '.join(sorted(names))}"
                             for m, names in sorted(self.policy.allowed_imports.items()))
-        system = CODER_SYSTEM.format(imports=imports, max_lines=self.policy.max_module_lines)
+        system = self.coder_system.format(imports=imports, max_lines=self.policy.max_module_lines,
+                                          max_description=MAX_DESCRIPTION)
         segments = [Segment(SegmentRole.SYSTEM, system, stable=True),
                     Segment(SegmentRole.TASK_CARD, card.render(), stable=True, ids=card.criterion_ids),
                     Segment(SegmentRole.HANDOFF, "Catalog (JSON):\n" + json.dumps(self.context(), sort_keys=True, indent=1),
@@ -277,7 +279,7 @@ class CodingService:
         try:
             result = self.reviewer.call(self.review_request(card, proposal, check, sandbox))
         except ModelEscalation as exc:
-            self._calls(run_id, (1 + self.reviewer.max_repairs) if exc.errors else (1 if exc.model else 0))
+            self._calls(run_id, failed_model_calls(self.reviewer, exc))
             return self._review_row(run_id, "escalate", [f"reviewer: {exc.reason}"], [], [], exc.model)
         except RetryableError as exc:
             return self._review_row(run_id, "escalate", [f"reviewer unavailable: {exc}"], [], [], None)

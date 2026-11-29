@@ -5,6 +5,7 @@ from .engine import EventDrivenBacktester
 
 class BacktestStage(PipelineStage):
     name = "event_driven_backtest"
+    produced_context_keys = ("backtest", "backtest_summary")
 
     def __init__(self, strategy, *, backtester=None):
         self.strategy = strategy

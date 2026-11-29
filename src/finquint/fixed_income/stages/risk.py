@@ -8,10 +8,15 @@ from ..risk import convexity, dv01, macaulay_duration, modified_duration
 
 class BondRiskStage(PipelineStage):
     name = "bond_risk"
+    produced_context_keys = ("macaulay_duration", "modified_duration", "dv01", "convexity")
 
     def __init__(self, bond: Bond, *, annual_yield: float | None = None):
         self.bond = bond
         self.annual_yield = annual_yield
+
+    @property
+    def required_context_keys(self) -> tuple[str, ...]:
+        return () if self.annual_yield is not None else ("ytm",)
 
     def run(self, data: Any, context: PipelineContext) -> Any:
         ytm = self.annual_yield if self.annual_yield is not None else context.get("ytm")

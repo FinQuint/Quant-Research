@@ -12,8 +12,10 @@ from math import isclose, isfinite
 from finquint.agents import ValidationResult
 from finquint.autonomous import Method
 from finquint.autonomous.adapters import risk_registry
-from finquint.backtesting import BacktestConfig, EventDrivenBacktester
+from finquint.backtesting import BacktestConfig, BacktestStage, EventDrivenBacktester
+from finquint.performance import PerformanceAnalysisStage
 from finquint.performance.metrics import summarize_performance
+from finquint.pipeline import QuantPipeline
 from finquint import strategies
 
 from ..verify.invariants import check_lookahead
@@ -50,7 +52,10 @@ def _run(catalog, ref, window, strategy_name, params, cost, template=strategies.
     data = catalog.load(ref, window)
     entry = catalog.get(ref)
     tpl = template(strategy_name)
-    result = EventDrivenBacktester(cost).run(data, tpl.build(entry.symbols[0], params))
+    pipeline = QuantPipeline("planning_backtest").add(
+        BacktestStage(tpl.build(entry.symbols[0], params), backtester=EventDrivenBacktester(cost))
+    )
+    result = pipeline.run(data).context.get("backtest")
     return data, result
 
 
@@ -169,7 +174,10 @@ def make_methods(catalog, templates=None):
         source = context["dependencies"].get(p["source_task"])
         if not source or "returns" not in source:
             raise ValueError(f"source_task {p['source_task']!r} is not a backtest dependency")
-        summary = summarize_performance(source["returns"], periods_per_year=p.get("periods_per_year", 252)).to_dict()
+        pipeline = QuantPipeline("planning_performance").add(
+            PerformanceAnalysisStage(periods_per_year=p.get("periods_per_year", 252))
+        )
+        summary = pipeline.run(source["returns"]).context.get("performance_summary")
         return {"window": source["window"], "source_task": p["source_task"],
                 **{k: (None if v is None else float(v)) for k, v in summary.items()}}
 

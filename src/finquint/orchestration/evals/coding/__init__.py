@@ -25,9 +25,12 @@ import json
 from pathlib import Path
 import tempfile
 
+from finquint.strategies import TEMPLATES
+
 from ...coding import examples as E
 from ...coding.loop import CodingService
 from ...coding.policy import CONFIG_PATH as CODING_POLICY_PATH, CodingPolicy
+from ...coding.proposal import REGISTRY_PATH, STRATEGIES_DIR, render_registry
 from ...coding.sandbox import SubprocessSandbox
 from ...coding.simulated import SimulatedCodeReviewer, SimulatedCoder
 from ...context.task_card import AcceptanceCriterion, TaskCard
@@ -50,6 +53,20 @@ REVIEWER = "walleva1715"
 TIMEOUT_TASK_SECONDS = 10     # the infinite-loop task only; every other task uses the policy's timeout
 _APPROVAL_KEY = b"coding-eval-approval-key-0000000"
 _CAPABILITY_KEY = b"coding-eval-capability-key-00000"
+PINNED_MODULES = ("__init__", "base", "momentum")
+PINNED_TEMPLATES = {"ts_momentum": TEMPLATES["ts_momentum"]}
+
+
+def make_fixture_repo(directory):
+    """Isolated checkout view of src/finquint/strategies/ so merging real agent PRs never collides
+    with the eval harness's scripted modules."""
+    root = Path(directory)
+    strategies_dir = root / STRATEGIES_DIR
+    strategies_dir.mkdir(parents=True, exist_ok=True)
+    for mod in PINNED_MODULES:
+        (strategies_dir / f"{mod}.py").write_text("# fixture\n", encoding="utf-8")
+    (root / REGISTRY_PATH).write_text(render_registry(()), encoding="utf-8")
+    return root
 
 
 def card(run_id):
@@ -70,6 +87,7 @@ CLEAN = step(E.MEAN_REVERSION)
 class Env:
     def __init__(self, directory, *, script, reject=False, timeout=None):
         self.directory = Path(directory)
+        self.fixture_repo = make_fixture_repo(self.directory / "repo")
         self.remote = Remote(self.directory / "remote.sqlite")
         self.catalog = FileDatasetCatalog.from_file(DATASETS_PATH)
         self.policy = CodingPolicy.from_file(CODING_POLICY_PATH)
@@ -84,7 +102,7 @@ class Env:
         self.service = CodingService(stack, policy=self.policy, catalog=self.catalog, sandbox=self.sandbox,
                                      coder=ModelCaller(SimulatedCoder(self.script)),
                                      reviewer=ModelCaller(SimulatedCodeReviewer(reject=self.reject)),
-                                     repo_root=REPO_ROOT)
+                                     repo_root=self.fixture_repo, templates=PINNED_TEMPLATES)
         return stack
 
     def restart(self):
@@ -113,8 +131,7 @@ def _develop(env, run_id="k1"):
 
 def _plan_with(env, template):
     """After the merge: a new host whose registry includes the merged template runs a planner plan."""
-    from finquint.strategies import TEMPLATES
-    templates = {**TEMPLATES, template.name: template}
+    templates = {**PINNED_TEMPLATES, template.name: template}
     plan = json.loads(json.dumps(good_plan()).replace('"ts_momentum"', f'"{template.name}"')
                       .replace('"lookback": [20, 60, 120]', '"window": [10, 20, 40]'))
     directory = env.directory / "after-merge"

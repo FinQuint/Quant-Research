@@ -75,13 +75,36 @@ The context contains `bond_price`, `ytm`, `macaulay_duration`, `modified_duratio
 
 ```text
 src/finquint/
-├── pipeline/               # Phase 1 execution engine
-├── data/                   # Phase 2 dataset, providers, normalization, validation
-└── fixed_income/           # Phase 3 bond analytics
-    └── stages/             # reusable pricing and risk stages
-tests/
-examples/
-.github/workflows/
+├── pipeline/               # Composable QuantPipeline, stages, contracts, metrics
+├── data/                   # QuantDataset, CSV/JSON/Parquet providers, normalization, validation
+├── fixed_income/           # Bonds, curves, multi-curves, settlement, dated bonds & stages
+├── models/                 # Vasicek & CIR short-rate models and stages
+├── risk/                   # Portfolio risk, scenarios, historical/parametric VaR, stress tests
+├── strategies/             # Reviewed strategy templates (planner catalog & coding-agent scope)
+├── backtesting/            # Daily-bar event-driven backtester and BacktestStage
+├── performance/            # Return/drawdown/benchmark metrics, group attribution & stages
+├── research/               # Phase 10A research governance, experiment lineage, SQLite store
+├── agents/                 # Phase 10B capability-scoped specialist agents
+├── evaluation/             # Phase 10C adversarial research evaluation checks
+├── autonomous/             # Explicit SQLite workflow state machine & method registry
+└── orchestration/          # Governed agentic workflow stack (Phases 1–10):
+    ├── gate/               #   decide(), signed approvals, capability tokens, human gate
+    ├── tools/              #   ToolRegistry, idempotency ledger, GuardedTools, OutboxWorker
+    ├── verify/             #   protected paths, lookahead/split invariants, citations, numbers, plans
+    ├── context/            #   TaskCard, request builder, retrieval, health triggers, rebuild
+    ├── knowledge/          #   AST code index, evidence promotion/demotion, placeholder reporting
+    ├── models/             #   vendor-agnostic model socket, Claude plug, replay, conformance
+    ├── recovery/           #   Phase 8 failure recovery ladder, guards, blind validator, lessons
+    ├── planning/           #   Phase 9 dataset catalog, planner, plan review, plan templates
+    ├── coding/             #   Phase 10 strategy coding agent, static checks, sandbox, conformance
+    ├── evals/              #   protected golden, fault, context, numbers, soak, recovery, planning, coding suites
+    └── demos/              #   opt-in real-model runners and offline recordings
+configs/                    # Versioned JSON/YAML policies and dataset catalog
+datasets/                   # Pinned deterministic datasets and generators
+docs/                       # Architecture spec (AGENTIC_WORKFLOW_SPEC.md) & methodology guides
+examples/                   # End-to-end runnable examples
+tests/                      # Unit, integration, replay, and exit-baseline test suites
+.github/workflows/          # Python 3.10–3.12 CI + protected-path gate on agent/* PRs
 ```
 
 ## Phase 5: Dated bonds and settlement analytics

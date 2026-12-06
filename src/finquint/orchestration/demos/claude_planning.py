@@ -25,6 +25,8 @@ import json
 from pathlib import Path
 import tempfile
 
+from finquint.strategies import TEMPLATES
+
 from ..context.task_card import AcceptanceCriterion, TaskCard
 from ..evals import planning as suite
 from ..host import Stack
@@ -38,6 +40,9 @@ from .claude_sweep import BudgetedPlug, BudgetExceeded
 
 NAME = "planning"
 DEFAULT_MAX_USD = 2.0
+# Pin the Phase 9 strategy catalog so merging new agent-written templates later does not alter
+# recorded request digests and break offline replay.
+PINNED_TEMPLATES = {"ts_momentum": TEMPLATES["ts_momentum"]}
 
 
 def _card(run_id, goal, criteria, budget=None, datasets=None):
@@ -112,11 +117,12 @@ def run(plug, model):
         with tempfile.TemporaryDirectory(prefix="finquint-claude-planning-") as directory:
             stack = Stack(directory, approval_key=b"planning-eval-approval-key-00000",
                           capability_key=b"planning-eval-cap-key-0000000000", approval_policy=suite.APPROVAL_POLICY_PATH,
-                          registry=planning_registry(catalog))
+                          registry=planning_registry(catalog, PINNED_TEMPLATES))
             try:
                 policy = suite._policy(plan_templates=(suite.TEMPLATE,)) if name == "template" else suite._policy()
                 caller = ModelCaller(plug)
-                service = PlanningService(stack, catalog=catalog, policy=policy, planner=caller, reviewer=caller)
+                service = PlanningService(stack, catalog=catalog, policy=policy, planner=caller, reviewer=caller,
+                                          templates=PINNED_TEMPLATES)
                 service.plan_and_run(make_card(), objective_key="momentum_oos" if name == "template" else None)
                 m = suite.measure(stack.db, name)
                 d = detail(stack.db, name)

@@ -19,7 +19,7 @@ from finquint.autonomous.models import canonical
 
 from ..gate.decide import GatePolicy, ProposedAction
 from ..verify.paths import DEFAULT_PROTECTED_PATHS
-from ..models.core import ModelEscalation
+from ..models.core import ModelEscalation, failed_model_calls
 from .agents import (default_card, packet_digest, repair_request, sampled, validator_request,
                      verdict_problems)
 from .guards import call_fingerprint, check_proposal, flatten, param_diff
@@ -147,7 +147,7 @@ class RecoveryLadder:
     def _count_failed_call(self, root, caller, exc):
         """A ModelEscalation carries no replies; the core's contract fixes how many were made:
         1 + max_repairs for a schema failure, 1 for a refusal, 0 when no plug could take it."""
-        calls = (1 + caller.max_repairs) if exc.errors else (1 if exc.model else 0)
+        calls = failed_model_calls(caller, exc)
         with self.db:
             self.db.execute("UPDATE recovery_runs SET model_calls=model_calls+? WHERE root_run_id=?", (calls, root))
 

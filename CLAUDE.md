@@ -593,3 +593,11 @@ The Claude project "Agentic Workflow" keeps a mirror in `claude/session-governan
   spread escalated by the agent. 2 of 3 first attempts broke the 400-char description limit, which `CODER_SYSTEM`
   (protected) never states. Open: state it in the prompt. Real agent PR #36 (`agent/claude-mean-reversion`) is
   open for the user to merge or close. Real-model spend: $8.23.
+- 2026-11-29: PR #37 (`feature/claude-coding`) merged to `main` (8604945). Pipeline hardening on
+  `feature/pipeline-hardening`: decoupled Phase 9/10 tests, `evals/coding`, and `demos/claude_planning.py` from live
+  `src/finquint/strategies/` (unblocking real `agent/*` PRs like #36); added non-clobbering `QuantPipeline` stage
+  metrics + `stage_history` + opt-in `strict_contracts`; aligned `planning/methods.py` (`backtest` and
+  `performance_summary`) to run through `QuantPipeline` + `BacktestStage`/`PerformanceAnalysisStage`; added
+  400-char description limit to `CODER_SYSTEM` (preserving offline replay via `RECORDED_CODER_SYSTEM`); added
+  opt-in USD `cost_cap_usd` to `PlanningService`; wired opt-in `PlanningService` and `CodingService` onto `Stack`
+  with `plan_research`, `develop_strategy`, and `activate_merged_strategy`; synced `README.md` structure tree.

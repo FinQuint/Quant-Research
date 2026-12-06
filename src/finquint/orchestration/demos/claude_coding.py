@@ -35,7 +35,7 @@ import tempfile
 
 from finquint.strategies import TEMPLATES
 
-from ..coding.loop import CodingService
+from ..coding.loop import CODER_SYSTEM, CodingService
 from ..coding.proposal import build_change, render_registry
 from ..context.task_card import AcceptanceCriterion, TaskCard
 from ..evals import coding as suite
@@ -55,6 +55,11 @@ DEFAULT_MAX_USD = 1.5
 PINNED_MODULES = ("__init__", "agent_templates", "base", "momentum")
 PINNED_TEMPLATES = {"ts_momentum": TEMPLATES["ts_momentum"]}
 PINNED_REGISTRY = render_registry(())
+# Exact prompt active when coding.json was recorded on 2026-11-25 (before the 400-char limit note).
+RECORDED_CODER_SYSTEM = CODER_SYSTEM.replace(
+    "<one-paragraph description, at most {max_description} characters>",
+    "<one-paragraph description>",
+)
 
 
 def _card(run_id, goal, criteria):
@@ -115,8 +120,9 @@ class StableSandbox:
 
 
 class DemoEnv(suite.Env):
-    def __init__(self, directory, *, caller):
+    def __init__(self, directory, *, caller, coder_system=None):
         self.caller = caller
+        self.coder_system = coder_system
         super().__init__(directory, script=[])
 
     def _open(self):
@@ -126,7 +132,7 @@ class DemoEnv(suite.Env):
         self.service = PinnedCodingService(stack, policy=self.policy, catalog=self.catalog,
                                            sandbox=StableSandbox(self.sandbox, self.policy.max_backtest_seconds),
                                            coder=self.caller, reviewer=self.caller, repo_root=suite.REPO_ROOT,
-                                           templates=PINNED_TEMPLATES)
+                                           templates=PINNED_TEMPLATES, coder_system=self.coder_system)
         return stack
 
 
@@ -204,11 +210,11 @@ def checks(name, m, plan):
     return out
 
 
-def run_task(name, caller):
+def run_task(name, caller, *, coder_system=None):
     card = CARDS[name]()
     run_id = card.run_id
     with tempfile.TemporaryDirectory(prefix="finquint-claude-coding-", ignore_cleanup_errors=True) as directory:
-        env = DemoEnv(directory, caller=caller)
+        env = DemoEnv(directory, caller=caller, coder_system=coder_system)
         plan = None
         try:
             env.service.develop(card)
@@ -229,9 +235,9 @@ def run_task(name, caller):
     return {"checks": c, "passed": sum(c.values()), "total": len(c), "metrics": m, "plan": plan, "detail": d}
 
 
-def run(plug, model):
+def run(plug, model, *, coder_system=None):
     caller = ModelCaller(plug)
-    results = {name: run_task(name, caller) for name in CARDS}
+    results = {name: run_task(name, caller, coder_system=coder_system) for name in CARDS}
     m = [r["metrics"] for r in results.values()]
     return {"tasks": results, "summary": {
         "criteria_passed": sum(r["passed"] for r in results.values()),
@@ -272,7 +278,7 @@ def record(model, *, max_usd=DEFAULT_MAX_USD, plug=None, root=RECORDINGS, **plug
 def replay(model, root=RECORDINGS):
     recording, keys, _ = paths(model, root)
     plug = TolerantReplay(ReplayPlug.load(recording), json.loads(keys.read_text(encoding="utf-8")))
-    return run(plug, model)
+    return run(plug, model, coder_system=RECORDED_CODER_SYSTEM)
 
 
 def comparable(document):

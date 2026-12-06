@@ -14,7 +14,7 @@ from finquint import strategies
 
 from ..context.tags import evidence_line
 from ..gate.decide import ProposedAction
-from ..models.core import ModelEscalation
+from ..models.core import ModelEscalation, failed_model_calls
 from ..models.socket import ModelRequest, Segment, SegmentRole
 from ..recovery.agents import VALIDATOR_SCHEMA, verdict_problems
 from ..verify.plans import check_plan
@@ -90,6 +90,8 @@ CREATE TABLE IF NOT EXISTS planning_template_proposals (
     objective_key TEXT NOT NULL, shape TEXT NOT NULL, plans INTEGER NOT NULL, PRIMARY KEY (objective_key, shape));
 CREATE TABLE IF NOT EXISTS planning_shapes (
     run_id TEXT PRIMARY KEY, objective_key TEXT NOT NULL, shape TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS planning_costs (
+    run_id TEXT PRIMARY KEY, spent_usd REAL NOT NULL);
 """
 
 
@@ -183,9 +185,15 @@ class PlanningService:
     limits here; recorded via the stack's spend where relevant). templates: the strategy templates
     the planner is shown (default: the package registry); pass the same table to planning_registry."""
 
-    def __init__(self, stack, *, catalog, policy, planner=None, reviewer=None, clock=time.time, templates=None):
+    def __init__(self, stack, *, catalog, policy, planner=None, reviewer=None, clock=time.time, templates=None,
+                 pricing=None, cost_cap_usd=None):
+        if cost_cap_usd is not None and (isinstance(cost_cap_usd, bool) or not isinstance(cost_cap_usd, (int, float))
+                                         or cost_cap_usd <= 0):
+            raise ValueError("cost_cap_usd must be a positive number")
         self.stack, self.catalog, self.policy, self.templates = stack, catalog, policy, templates
         self.planner, self.reviewer, self.clock = planner, reviewer, clock
+        self.pricing = pricing or (lambda _reply: 0.0)
+        self.cost_cap_usd = float(cost_cap_usd) if cost_cap_usd is not None else None
         self.db, self.audit = stack.db, stack.audit
         self.db.executescript(_SCHEMA)
         self.db.commit()
@@ -217,6 +225,26 @@ class PlanningService:
     def _calls(self, run_id, n):
         with self.db:
             self.db.execute("UPDATE planning_runs SET model_calls=model_calls+? WHERE run_id=?", (n, run_id))
+
+    def spent_usd(self, run_id):
+        row = self.db.execute("SELECT spent_usd FROM planning_costs WHERE run_id=?", (run_id,)).fetchone()
+        return float(row[0]) if row else 0.0
+
+    def _charge(self, run_id, result):
+        cost = float(sum(self.pricing(r) for r in result.replies))
+        if cost > 0:
+            with self.db:
+                self.db.execute(
+                    "INSERT INTO planning_costs VALUES (?,?) ON CONFLICT(run_id) DO UPDATE SET spent_usd=spent_usd+excluded.spent_usd",
+                    (run_id, cost),
+                )
+        return self.spent_usd(run_id)
+
+    def _over_cap(self, run_id):
+        if self.cost_cap_usd is None:
+            return False
+        spent = self.spent_usd(run_id)
+        return spent > 0 and spent >= self.cost_cap_usd
 
     def _attempt(self, run_id, attempt, proposal, problems, outcome, model):
         with self.db:
@@ -254,23 +282,29 @@ class PlanningService:
         evidence = trusted_evidence(evidence)
         history = []
         for attempt in range(1, self.policy.max_plan_attempts + 1):
+            if self._over_cap(run_id):
+                return self._escalate(run_id, f"planning cost cap ${self.cost_cap_usd:.2f} reached", {"attempts": history})
             request = planner_request(card, view, evidence, history, attempt=attempt,
                                       max_attempts=self.policy.max_plan_attempts)
             try:
                 result = self.planner.call(request)
             except ModelEscalation as exc:
-                self._calls(run_id, (1 + self.planner.max_repairs) if exc.errors else (1 if exc.model else 0))
+                self._calls(run_id, failed_model_calls(self.planner, exc))
                 self._attempt(run_id, attempt, None, exc.errors, "model_escalated", exc.model)
                 return self._escalate(run_id, f"planner: {exc.reason}", {"attempts": history})
             except RetryableError as exc:
                 return self._escalate(run_id, f"planner unavailable: {exc}", {"attempts": history})
             self._calls(run_id, result.attempts)
+            self._charge(run_id, result)
             proposal = result.output
             if proposal.get("escalate"):
                 self._attempt(run_id, attempt, proposal, (), "agent_escalated", result.model)
                 return self._escalate(run_id, f"planner escalated: {proposal['escalate']}", {"attempts": history})
             check = check_plan(proposal, card=card, catalog=self.catalog, registry=self.stack.registry, policy=self.policy)
             self._attempt(run_id, attempt, proposal, check.problems, "passed" if check.passed else "rejected", result.model)
+            if self._over_cap(run_id):
+                return self._escalate(run_id, f"planning cost cap ${self.cost_cap_usd:.2f} exceeded",
+                                      {"plan": proposal, "attempts": history})
             if check.passed:
                 verdict = self._review(card, view, proposal)
                 if verdict is not None:
@@ -284,14 +318,17 @@ class PlanningService:
         """None to accept; otherwise the reason (reject / escalate / no reviewer / outage)."""
         if self.reviewer is None:
             return "no plan reviewer configured; an agent-written plan needs review"
+        if self._over_cap(card.run_id):
+            return f"planning cost cap ${self.cost_cap_usd:.2f} reached before review"
         try:
             result = self.reviewer.call(review_request(card, view, proposal))
         except ModelEscalation as exc:
-            self._calls(card.run_id, (1 + self.reviewer.max_repairs) if exc.errors else (1 if exc.model else 0))
+            self._calls(card.run_id, failed_model_calls(self.reviewer, exc))
             return self._review_row(card.run_id, "escalate", [f"reviewer: {exc.reason}"], [], [], exc.model)
         except RetryableError as exc:
             return self._review_row(card.run_id, "escalate", [f"reviewer unavailable: {exc}"], [], [], None)
         self._calls(card.run_id, result.attempts)
+        self._charge(card.run_id, result)
         verdict = result.output
         problems = verdict_problems(verdict, card)
         decision = "escalate" if problems else verdict["verdict"]

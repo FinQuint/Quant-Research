@@ -14,6 +14,8 @@ Phases 1-6 each added an opt-in piece. A trusted host process builds them like t
     write_report                  reports through the model socket, every number a placeholder
     ReportStore                   final reports and escalated attempts, for audit
     RecoveryLadder (opt-in)       triage, repair agent, guards, blind validator, escalation (Phase 8)
+    PlanningService (opt-in)      catalog-governed planner, plan checks, blind plan review (Phase 9)
+    CodingService (opt-in)        strategy coding agent, static + sandbox checks, PR path (Phase 10)
 
 The Stack holds no state of its own beyond the database: a crashed host is replaced by a new
 Stack over the same directory, then recover() settles the outbox before anything else runs.
@@ -30,7 +32,9 @@ from finquint.autonomous import AutonomousWorkflow, RunStore
 from finquint.research import ResearchStore
 
 from .adapters import action_for_call, ledger_for, status_for_task
-from .context.evidence import SQLiteEvidenceStore
+from .coding.loop import CodingService
+from .coding.policy import CodingPolicy
+from .context.evidence import SQLiteEvidenceStore, current_items
 from .gate.approvals import ApprovalPolicy, ApprovalService
 from .gate.capabilities import CapabilityAuthority
 from .gate.decide import GateDecision, GatePolicy, decide, default_policy
@@ -39,12 +43,14 @@ from .knowledge.evidence_store import promote
 from .knowledge.ingestion import Ingestor
 from .knowledge.metrics import CompositeMetricStore, EvidenceMetrics, ExperimentMetrics, RunOutputMetrics
 from .knowledge.reporting import ReportResult, metric_segment, request_identifiers, write_report
+from .planning.planner import PlanningService
 from .scheduler import Scheduler
 from .tools.guarded import GuardedTools, OutboxWorker
 from .recovery.ladder import RecoveryLadder
 from .recovery.policy import RecoveryPolicy
 from .tools.registry import ToolRegistry
 from .tracing import SQLiteSpanStore, Tracer
+from .verify.plans import PlanningPolicy
 
 RUN_ROUTES = ("completed", "awaiting_approval", "escalated", "blocked", "needs_revision", "recovered")
 
@@ -108,7 +114,9 @@ class Stack:
     def __init__(self, directory, *, approval_key, capability_key, approval_policy, registry, tools=(),
                  gate_policy=None, clock=time.time, reporter=None, code_root=None, capability_ttl=600,
                  max_workers=1, tracer_factory=None, recovery_policy=None, repairer=None, validator=None,
-                 pricing=None):
+                 pricing=None, dataset_catalog=None, planning_policy=None, planner_agent=None,
+                 plan_reviewer=None, planning_cost_cap_usd=None, coding_policy=None, coding_sandbox=None,
+                 coder_agent=None, code_reviewer=None, templates=None, repo_root=None):
         if approval_key == capability_key:
             raise ValueError("the approval key and the capability key must differ")
         if not isinstance(approval_policy, ApprovalPolicy):
@@ -132,6 +140,7 @@ class Stack:
         self.worker = OutboxWorker(self.tool_registry, self.ledger, tracer=self.tracer)
         self.runs = RunStore(self.research)
         self.evidence = SQLiteEvidenceStore(self.db)
+        self.code_root = Path(code_root) if code_root is not None else None
         self.ingestor = Ingestor(self.evidence, self.db, code_root=code_root)
         self.registry = registry
         self.workflow = AutonomousWorkflow(self.runs, registry, max_workers=max_workers, approvals=self.gate,
@@ -149,6 +158,24 @@ class Stack:
                                          policy=recovery_policy, gate=self.gate, audit=self.audit, repairer=repairer,
                                          validator=validator, pricing=pricing, clock=clock)
             self.workflow.review = self.ladder.review
+        self.planning = None
+        if planning_policy is not None:
+            if dataset_catalog is None:
+                raise ValueError("dataset_catalog is required when planning_policy is configured")
+            if not isinstance(planning_policy, PlanningPolicy):
+                planning_policy = PlanningPolicy.from_file(planning_policy)
+            self.planning = PlanningService(self, catalog=dataset_catalog, policy=planning_policy,
+                                            planner=planner_agent, reviewer=plan_reviewer, clock=clock,
+                                            templates=templates, pricing=pricing, cost_cap_usd=planning_cost_cap_usd)
+        self.coding = None
+        if coding_policy is not None:
+            if dataset_catalog is None or coding_sandbox is None:
+                raise ValueError("dataset_catalog and coding_sandbox are required when coding_policy is configured")
+            if not isinstance(coding_policy, CodingPolicy):
+                coding_policy = CodingPolicy.from_file(coding_policy)
+            self.coding = CodingService(self, policy=coding_policy, catalog=dataset_catalog, sandbox=coding_sandbox,
+                                        coder=coder_agent, reviewer=code_reviewer, repo_root=repo_root,
+                                        templates=templates, clock=clock)
 
     # --- side-effect branches -----------------------------------------------------------------
 
@@ -212,6 +239,36 @@ class Stack:
         with self.db:
             self.audit("host_run_routed", run_id, {"route": route, "status": state["status"], "reason": reason})
         return RunOutcome(run_id, route, state, reason)
+
+    # --- planning & coding (Phases 9-10) ------------------------------------------------------
+
+    def plan_research(self, card, *, objective_key=None, evidence=None):
+        """Plan and execute a research objective through the configured PlanningService.
+
+        When evidence is omitted, supplies the current evidence items from this Stack's store
+        (PlanningService filters to verified, non-deprecated items before the planner sees them).
+        """
+        if self.planning is None:
+            raise ValueError("this Stack has no planning service configured")
+        if evidence is None:
+            evidence = current_items(self.evidence)
+        return self.planning.plan_and_run(card, objective_key=objective_key, evidence=evidence)
+
+    def develop_strategy(self, card):
+        """Propose, statically check, sandbox-test, blind-review, and open a PR for a new strategy."""
+        if self.coding is None:
+            raise ValueError("this Stack has no coding service configured")
+        return self.coding.develop(card)
+
+    def activate_merged_strategy(self, run_id, *, code_sha=None):
+        """Load an agent strategy template after a human merged its exact diff (enforces NotMerged),
+        and re-index the code tree when code_sha and code_root are configured."""
+        if self.coding is None:
+            raise ValueError("this Stack has no coding service configured")
+        template = self.coding.load_merged(run_id)
+        if code_sha is not None and self.code_root is not None:
+            self.ingestor.on_code_sha(code_sha)
+        return template
 
     # --- knowledge ----------------------------------------------------------------------------
 

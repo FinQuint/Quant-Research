@@ -75,7 +75,7 @@ def test_momentum_template_is_bounded_and_has_no_lookahead():
     assert check_lookahead(data, lambda frame: tpl.build("DEMO", {"lookback": 20}), cutoff_count=4).passed
     result = EventDrivenBacktester().run(data, tpl.build("DEMO", {"lookback": 20, "long_only": True}))
     assert (result.positions["quantity"] >= 0).all() and len(result.fills) > 0
-    assert set(TEMPLATES) == {"ts_momentum"}
+    assert "ts_momentum" in TEMPLATES
 
 
 # --- plan checks --------------------------------------------------------------------------------------

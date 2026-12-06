@@ -8,6 +8,7 @@ class PipelineContext:
     results: dict[str, Any] = field(default_factory=dict)
     metrics: dict[str, Any] = field(default_factory=dict)
     errors: list[dict[str, str]] = field(default_factory=list)
+    stage_history: list[dict[str, Any]] = field(default_factory=list)
 
     def set(self, key: str, value: Any) -> None:
         self.results[key] = value

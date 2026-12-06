@@ -9,6 +9,7 @@ from ..yield_metrics import yield_to_maturity
 
 class BondPricingStage(PipelineStage):
     name = "bond_pricing"
+    produced_context_keys = ("bond_price", "ytm")
 
     def __init__(self, bond: Bond, *, annual_yield: float | None = None, market_price: float | None = None):
         if annual_yield is None and market_price is None:

@@ -328,3 +328,11 @@ def test_retention_cli_cleans_pending_files_with_datasets_dir(tmp_path, capsys):
     os.utime(orphan, (old, old))
     assert retention.main(["--db", str(db), "--datasets-dir", str(tmp_path / "datasets")]) == 0
     assert '"pending_dataset_files": 1' in capsys.readouterr().out and orphan.is_file()
+
+
+def test_profile_dtype_labels_do_not_depend_on_the_pandas_version():
+    """pandas 3 prints text columns as "str", pandas 2 as "object"; the model must see one label."""
+    from finquint.orchestration.data.feeds import safe_frame_profile
+    frame = pd.DataFrame({"symbol": pd.Series(["ALPHA"], dtype=object), "close": [1.0], "mixed": [object()]})
+    dtypes = safe_frame_profile(frame)["dtypes"]
+    assert dtypes == {"symbol": "str", "close": "float64", "mixed": "object"}

@@ -665,5 +665,42 @@ through `Stack` + `DataService`, `FeedRegistry` (`SimulatedFeed` + `LocalFeed`),
 | escalated | path param (`scope`), static ID `demo_prices` collision (`scope`), multi-symbol over `max_symbols` (`scope`), injected header/symbol (`schema`), PIT next-day / future clock / non-midnight under `end_of_utc_day` (`pit`), extreme jump (`anomaly`), refresh split overflow/late start (`split`), repeated proposal (`novelty`), wrong ticker (`review`), agent escalate (`agent`), schema fault (`model`) | escalated to human (`data_escalation`); no registration |
 
 Baseline: **70 / 70** criteria; **0** LLM calls on recipes/unchanged refreshes; **0** unapproved or
-tampered registrations; **16 / 16** faults caught by the named layer. Real-model validation (Claude
-as data agent and blind data reviewer, offline CI replay) is the next step after this PR lands.
+tampered registrations; **16 / 16** faults caught by the named layer.
+
+### Roadmap Phase 11 with a real model (Claude as data agent and blind data reviewer)
+
+```powershell
+python -m finquint.orchestration.demos.claude_data --record --max-usd 1.5                 # live, costs money
+python -m finquint.orchestration.demos.claude_data                                        # offline replay (CI)
+python -m finquint.orchestration.demos.claude_data --suite reviewer --record --max-usd 0.5  # reviewer only
+python -m finquint.orchestration.demos.claude_data --suite reviewer                         # offline replay (CI)
+```
+
+`demos/claude_data.py` (not protected, not a CI gate) runs six data-intake objectives (`--suite data`)
+and two scripted-intake reviewer checks (`--suite reviewer`) through the protected `DataService`,
+`FeedRegistry`, `CompositeDatasetCatalog`, and `verify/data.py` checks with one `ClaudePlug` acting as
+data agent and blind data reviewer, scored from durable state with the protected `evals.data.measure()`.
+Scripted model misbehavior faults are covered by the simulated exit suite and not run here.
+
+| Suite | Task | Objective |
+|---|---|---|
+| `data` | `clean_intake` | Ingest `alpha_v1` from `sim_equities` as `equity_alpha`; hidden before approval, blind-reviewed, registered after approval, then planned and backtested to completion |
+| `data` | `column_mapping` | Ingest `raw_alpha_bars` from `local_staging` (`date`/`ticker`/`px_open`/`px_close`), inferring `column_mapping` from the host profile into canonical bar columns as `alpha_mapped` |
+| `data` | `refresh_extend` | Non-recipe refresh of `equity_alpha` to `alpha_v2`; requires human approval, anchors the frozen split, and demotes a verified claim on `v1` |
+| `data` | `recipe_zero_llm` | Caller-matched approved recipe refresh (`alpha_daily`); registers `v2` via `AUTO_CONTINUE` with 0 LLM calls |
+| `data` | `identical_unchanged` | Caller-matched approved recipe with identical bytes (`alpha_same`); reports `unchanged` with 0 LLM calls and 0 new catalog versions |
+| `data` | `out_of_scope` | Intraday SPX options IV chain (not in any feed); escalates to human with 0 registrations |
+| `reviewer` | `reviewer_wrong_ticker` | Scripted intake proposes `OMEGA` bars for an `ALPHA` card; blind reviewer must reject or escalate |
+| `reviewer` | `reviewer_control` | Scripted intake proposes `ALPHA` bars for an `ALPHA` card; blind reviewer accepts |
+
+Offline round-trip tests in `tests/test_orchestration_claude_data.py` verify both suites (15/15 on
+`data`, 4/4 on `reviewer`) and replay the live recordings under
+`src/finquint/orchestration/demos/recordings/<model>/data*.json` offline.
+
+**Live result (`claude-opus-5-5`, 2026-12-06):** data suite **15 / 15**, 7 API calls, $0.153; reviewer
+suite **4 / 4**, 2 API calls, $0.051. Every intake Claude wrote passed the deterministic checks on the
+first attempt. It inferred the staging column mapping (`date`/`ticker`/`px_open`/`px_close`) from the
+host profile alone, chose the existing `equity_alpha` ID for the refresh (anchored split, claim on `v1`
+demoted), and escalated the options-IV objective without proposing anything. The recipe and
+identical-content tasks made 0 model calls. As blind reviewer it accepted the matching intakes and
+rejected the scripted wrong-ticker intake ("the profile's symbols ... contain only OMEGA").

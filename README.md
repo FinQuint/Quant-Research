@@ -97,7 +97,8 @@ src/finquint/
     ├── recovery/           #   Phase 8 failure recovery ladder, guards, blind validator, lessons
     ├── planning/           #   Phase 9 dataset catalog, planner, plan review, plan templates
     ├── coding/             #   Phase 10 strategy coding agent, static checks, sandbox, conformance
-    ├── evals/              #   protected golden, fault, context, numbers, soak, recovery, planning, coding suites
+    ├── data/               #   Roadmap Phase 11 governed data agent, feeds, SQLite/Composite catalog, recipes
+    ├── evals/              #   protected golden, fault, context, numbers, soak, recovery, planning, coding, data suites
     └── demos/              #   opt-in real-model runners and offline recordings
 configs/                    # Versioned JSON/YAML policies and dataset catalog
 datasets/                   # Pinned deterministic datasets and generators

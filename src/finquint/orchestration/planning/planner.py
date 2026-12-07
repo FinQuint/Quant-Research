@@ -112,7 +112,8 @@ def catalog_view(card, catalog, policy, templates=None):
     name -> StrategyTemplate (default: the package registry)."""
     templates = strategies.TEMPLATES if templates is None else templates
     pinned = dict(card.dataset_versions)
-    datasets = [e.describe() for e in catalog.entries() if pinned.get(e.dataset_id) == e.version]
+    latest = catalog.latest_entries() if hasattr(catalog, "latest_entries") else catalog.entries()
+    datasets = [e.describe() for e in latest if pinned.get(e.dataset_id) == e.version]
     return {"datasets": datasets, "strategies": [t.describe() for _, t in sorted(templates.items())],
             "methods": {m: METHOD_DOCS[m] for m in sorted(policy.planner_methods) if m in METHOD_DOCS},
             "limits": {"max_plan_calls": policy.max_plan_calls,

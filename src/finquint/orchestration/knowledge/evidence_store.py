@@ -45,7 +45,29 @@ class Promotion:
     evidence: Evidence = None
 
 
-def promote(claim, *, store, metrics, identifiers=()):
+def _stale_datasets(citations, store, current_datasets):
+    """Any non-current dataset version encountered directly or transitively across supports (R1)."""
+    if not current_datasets:
+        return []
+    seen, pending, stale = set(), list(citations), []
+    while pending:
+        ref = pending.pop()
+        if ref in seen:
+            continue
+        seen.add(ref)
+        item = store.get(*ref)
+        if item is None:
+            continue
+        if item.dataset_name in current_datasets and item.dataset_version != current_datasets[item.dataset_name]:
+            stale.append(
+                f"{item.evidence_id} v{item.version}: dataset {item.dataset} is superseded by "
+                f"{item.dataset_name}@{current_datasets[item.dataset_name]}"
+            )
+        pending.extend(item.supports)
+    return stale
+
+
+def promote(claim, *, store, metrics, identifiers=(), current_datasets=None):
     if store.get(claim.claim_id, f"{claim.version}.verified") is not None:
         return Promotion(False, (f"{claim.claim_id} v{claim.version} was already promoted; "
                                  "a changed claim needs a new version",))
@@ -65,6 +87,7 @@ def promote(claim, *, store, metrics, identifiers=()):
             continue
         if store.get(evidence_id, version).tier not in TRUSTED_TIERS:
             reasons.append(f"{evidence_id} v{version}: tier {store.get(evidence_id, version).tier} is not trusted")
+    reasons += _stale_datasets(claim.citations, store, current_datasets)
     if reasons:
         return Promotion(False, tuple(reasons))
     item = Evidence(claim.claim_id, f"{claim.version}.verified", claim.topic, rendered.text, run_id=claim.run_id,

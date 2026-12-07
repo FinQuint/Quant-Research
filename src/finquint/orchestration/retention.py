@@ -12,12 +12,18 @@ Deleted when old enough:
 Never deleted:
   * approval requests, records and uses (records are immutable, ADR-013), the audit log, and the
     idempotency ledger and outbox (they back "no duplicate side effects");
+  * registered datasets: published files under <host_dir>/datasets/<sha256>.csv and the
+    catalog_datasets table (roadmap Phase 11, ADR-024);
   * knowledge: evidence, experiments, artifacts, claims, reports, recovery lessons and known-fix
     proposals;
   * a run that is not finished, has a pending approval request, has an open recovery escalation,
     or whose output a stored report or knowledge item cites as a metric (run:RUN/TASK), because
     that output backs a reported number;
   * anything whose age cannot be read (fail safe: keep).
+
+Orphaned quarantine files under <host_dir>/datasets/pending/*.csv older than request_ttl_seconds
+and unreferenced by any non-final (pending/approved) approval request may be deleted when
+datasets_dir is passed (dry run by default).
 
     python -m finquint.orchestration.retention --db RUN_DIR/research.sqlite           # dry run
     python -m finquint.orchestration.retention --db RUN_DIR/research.sqlite --apply   # delete
@@ -113,7 +119,48 @@ def _cited_runs(db, tables):
     return cited
 
 
-def plan(db, policy, now):
+def _active_pending_shas(db, tables):
+    """SHA-256 values referenced by non-final (pending/approved) approval requests (R12)."""
+    shas = set()
+    if "approval_requests" not in tables:
+        return shas
+    for (action_json,) in db.execute(
+        "SELECT action FROM approval_requests WHERE status IN ('pending', 'approved')"
+    ):
+        try:
+            action = json.loads(action_json)
+            sha = (action.get("params") or {}).get("sha256")
+            if isinstance(sha, str) and sha:
+                shas.add(sha)
+        except (TypeError, ValueError):
+            continue
+    return shas
+
+
+def _orphan_pending_files(db, tables, datasets_dir, cutoff):
+    """Quarantine files under <datasets_dir>/pending/*.csv eligible for deletion (never published files)."""
+    if datasets_dir is None:
+        return []
+    pending_dir = Path(datasets_dir) / "pending"
+    if not pending_dir.is_dir():
+        return []
+    active_shas = _active_pending_shas(db, tables)
+    expired = []
+    for path in sorted(pending_dir.iterdir()):
+        if not path.is_file() or path.suffix.lower() != ".csv":
+            continue
+        if path.stem in active_shas:
+            continue
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            continue   # unknown age -> fail safe: keep
+        if mtime < cutoff:
+            expired.append(str(path))
+    return expired
+
+
+def plan(db, policy, now, *, datasets_dir=None, request_ttl_seconds=86400):
     """What --apply would delete, and why every other run is kept. Reads only."""
     tables = _tables(db)
     run_cutoff, trace_cutoff, context_cutoff = (now - policy.run_days * DAY, now - policy.trace_days * DAY,
@@ -183,19 +230,22 @@ def plan(db, policy, now):
             if start is not None and start < trace_cutoff and json.loads(attributes).get("run_id") not in active:
                 spans.append((trace_id, span_id))
         counts["trace_spans"] = len(spans)
+    pending_files = _orphan_pending_files(db, tables, datasets_dir, now - float(request_ttl_seconds))
+    if datasets_dir is not None:
+        counts["pending_dataset_files"] = len(pending_files)
     return {"now": now, "policy": {"version": policy.version, "run_days": policy.run_days,
                                    "trace_days": policy.trace_days, "context_days": policy.context_days},
             "cutoffs": {"runs": run_cutoff, "traces": trace_cutoff, "context": context_cutoff},
             "expire_runs": expire, "expire_roots": roots, "kept_runs": dict(sorted(kept.items())),
-            "rows": counts, "_context_seqs": context, "_spans": spans}
+            "rows": counts, "_context_seqs": context, "_spans": spans, "_pending_files": pending_files}
 
 
-def apply(db, policy, now):
+def apply(db, policy, now, *, datasets_dir=None, request_ttl_seconds=86400):
     """Plan and delete inside one write transaction (nothing can start citing or using a run between
     the plan and the delete), then audit it. Returns the public report."""
     with db:
         db.execute("BEGIN IMMEDIATE")
-        report = plan(db, policy, now)
+        report = plan(db, policy, now, datasets_dir=datasets_dir, request_ttl_seconds=request_ttl_seconds)
         expire, roots = report["expire_runs"], report["expire_roots"]
         tables = _tables(db)
         for run_id in expire:
@@ -210,6 +260,10 @@ def apply(db, policy, now):
             db.execute("DELETE FROM context_archive WHERE seq=?", (seq,))
         for trace_id, span_id in report["_spans"]:
             db.execute("DELETE FROM trace_spans WHERE trace_id=? AND span_id=?", (trace_id, span_id))
+        for raw_path in report["_pending_files"]:
+            path = Path(raw_path)
+            if path.is_file():
+                path.unlink()
         public = public_report(report)
         public["applied"] = True
         public["expire_runs_sha256"] = sha256(json.dumps(expire).encode()).hexdigest()
@@ -223,14 +277,15 @@ def public_report(report):
     return {k: v for k, v in report.items() if not k.startswith("_")}
 
 
-def run(path, *, policy=None, now=None, do_apply=False):
+def run(path, *, policy=None, now=None, do_apply=False, datasets_dir=None, request_ttl_seconds=86400):
     policy = policy or RetentionPolicy.from_file()
     now = time.time() if now is None else now
     db = sqlite3.connect(path)
     try:
         if do_apply:
-            return apply(db, policy, now)
-        return dict(public_report(plan(db, policy, now)), applied=False)
+            return apply(db, policy, now, datasets_dir=datasets_dir, request_ttl_seconds=request_ttl_seconds)
+        return dict(public_report(plan(db, policy, now, datasets_dir=datasets_dir,
+                                       request_ttl_seconds=request_ttl_seconds)), applied=False)
     finally:
         db.close()
 
@@ -240,10 +295,20 @@ def main(argv=None):
     parser.add_argument("--db", required=True, help="the run database (research.sqlite)")
     parser.add_argument("--policy", default=str(CONFIG_PATH))
     parser.add_argument("--apply", action="store_true", help="delete; without it nothing is changed")
+    parser.add_argument("--datasets-dir", default=None,
+                        help="the Stack's datasets directory (RUN_DIR/datasets): also clean orphaned pending/ "
+                             "quarantine files; published datasets are never deleted")
+    parser.add_argument("--approval-policy", default=None,
+                        help="approval policy whose request_ttl_seconds ages pending files (default: configs/)")
     args = parser.parse_args(argv)
     if not Path(args.db).is_file():
         parser.error(f"no database at {args.db}")
-    report = run(args.db, policy=RetentionPolicy.from_file(args.policy), do_apply=args.apply)
+    ttl = 86400
+    if args.datasets_dir is not None:
+        policy_path = Path(args.approval_policy) if args.approval_policy else CONFIG_PATH.parent / "approval_policy.json"
+        ttl = json.loads(policy_path.read_text(encoding="utf-8"))["request_ttl_seconds"]
+    report = run(args.db, policy=RetentionPolicy.from_file(args.policy), do_apply=args.apply,
+                 datasets_dir=args.datasets_dir, request_ttl_seconds=ttl)
     json.dump(report, sys.stdout, indent=1, sort_keys=True)
     print()
     return 0

@@ -38,6 +38,8 @@ DEFAULT_PROTECTED_PATHS = (
     "src/finquint/orchestration/planning",
     # Coding agent scope, static checks, sandbox and conformance suite (Phase 10).
     "src/finquint/orchestration/coding",
+    # Data agent feeds, catalog, policy and intake loop (roadmap Phase 11).
+    "src/finquint/orchestration/data",
     # Files that change how tests run or who must review.
     ".github",
     "CODEOWNERS",

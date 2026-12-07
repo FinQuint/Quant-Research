@@ -48,6 +48,17 @@ def _iso_utc(epoch):
     return datetime.fromtimestamp(float(epoch), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _dtype_name(series):
+    """dtype label that is the same under pandas 2 and 3: text columns are "str" (pandas 3 prints
+    "str", pandas 2 "object"), so what a model sees does not depend on the installed pandas."""
+    if pd.api.types.is_string_dtype(series.dtype) and not pd.api.types.is_object_dtype(series.dtype):
+        return "str"
+    if pd.api.types.is_object_dtype(series.dtype):
+        values = series.dropna()
+        return "str" if values.map(lambda v: isinstance(v, str)).all() else "object"
+    return str(series.dtype)
+
+
 def safe_frame_profile(frame):
     """Host-computed metadata profile safe to show to models (R10: zero raw rows, validated names)."""
     valid_cols, omitted = [], 0
@@ -56,7 +67,7 @@ def safe_frame_profile(frame):
         name = str(col)
         if COLUMN_NAME_RE.match(name):
             valid_cols.append(name)
-            dtypes[name] = str(frame[col].dtype)
+            dtypes[name] = _dtype_name(frame[col])
         else:
             omitted += 1
     profile = {

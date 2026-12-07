@@ -14,6 +14,7 @@
 /src/finquint/orchestration/retention.py @walleva1715
 /src/finquint/orchestration/planning/ @walleva1715
 /src/finquint/orchestration/coding/ @walleva1715
+/src/finquint/orchestration/data/   @walleva1715
 /.github/                            @walleva1715
 /CODEOWNERS                          @walleva1715
 /docs/CODEOWNERS                     @walleva1715

@@ -71,7 +71,9 @@ def _common_input(parameters, catalog, *, keys, template=strategies.template):
     extra = set(parameters) - keys
     if extra:
         raise ValueError(f"unknown parameters: {sorted(extra)}")
-    catalog.get(parameters.get("dataset"))
+    entry = catalog.get(parameters.get("dataset"))
+    if len(entry.symbols) != 1:
+        raise ValueError(f"strategy methods require a single-symbol dataset; {entry.ref} has {len(entry.symbols)} symbols")
     template(parameters.get("strategy"))
     if parameters.get("window") not in WINDOWS:
         raise ValueError(f"window must be one of {WINDOWS}")

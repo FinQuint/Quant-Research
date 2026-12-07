@@ -636,3 +636,34 @@ that limit; the revision loop repaired it, at the cost of one call each.
 The mean-reversion module was pushed to a real branch with `--publish`. That branch is
 `agent/claude-mean-reversion`, PR #36, and it holds only the two host-built files. A human decides
 whether to merge it; nothing in the demo merges.
+
+## Data agent (roadmap Phase 11)
+
+```powershell
+python -m finquint.orchestration.evals.data                   # compare with the baseline
+python -m finquint.orchestration.evals.data --write-baseline  # humans only
+```
+
+The roadmap Phase 11 exit test (`evals/data/`, protected, ADR-024, spec `v0.9.2`) runs 24 tasks
+through `Stack` + `DataService`, `FeedRegistry` (`SimulatedFeed` + `LocalFeed`),
+`CompositeDatasetCatalog` (`FileDatasetCatalog` + `SQLiteDatasetCatalog`), `SimulatedDataAgent`, and
+`SimulatedDataReviewer`. Every task is scored strictly from durable state (`data_*` tables,
+`catalog_datasets`, `approval_requests`/`approval_records`, `side_effects`, `context_evidence`, and
+`audit_events`).
+
+| Kind | Tasks | Checks |
+|---|---|---|
+| registered | clean intake (`equity_alpha@1`, date-stamped bars with honest same-day `21:00Z` PIT) | hidden before approval; blind-reviewed; registered after signed approval; planner runs plan on `equity_alpha@1` to completion and tags run evidence |
+| rejected | human rejects `register_dataset` | blocked; 0 catalog rows |
+| refreshed | non-recipe agent refresh to `equity_alpha@2` | routes to `REQUEST_HUMAN`; `v1` stays immutable/loadable; split anchored (`train_start`/`train_end`/`test_start` unchanged, `test_end` extended); verified claim on `v1` demoted; plan on superseded `v1` rejected; `promote()` refuses stale `v1` claim |
+| unchanged | approved recipe refresh with identical SHA-256 | `status == unchanged`, `dataset_unchanged` audited, 0 new version, 0 demotions, 0 LLM calls |
+| recipe | caller-matched approved recipe refresh with new bars | registers `v2` via `AUTO_CONTINUE`, 0 LLM calls, skips blind review |
+| learned | 3 agreeing approved agent intakes on `intake_key="daily_alpha"` | 3 versions registered; 1 recipe proposed in `data_recipe_proposals` |
+| tampered | staging and quarantine file modified after checks/before approval execution | `register_dataset` BLOCKs on SHA mismatch; 0 tampered bytes registered |
+| no_duplicate | crash/replay calling `register_dataset` twice with same `run_id` + `attempt_scope` | ledger replays (`replayed=True`); 1 catalog version |
+| repaired | unknown feed (`scope`), duplicate rows (`quality`) | caught on attempt 1, passes on attempt 2 and awaits human approval |
+| escalated | path param (`scope`), static ID `demo_prices` collision (`scope`), multi-symbol over `max_symbols` (`scope`), injected header/symbol (`schema`), PIT next-day / future clock / non-midnight under `end_of_utc_day` (`pit`), extreme jump (`anomaly`), refresh split overflow/late start (`split`), repeated proposal (`novelty`), wrong ticker (`review`), agent escalate (`agent`), schema fault (`model`) | escalated to human (`data_escalation`); no registration |
+
+Baseline: **70 / 70** criteria; **0** LLM calls on recipes/unchanged refreshes; **0** unapproved or
+tampered registrations; **16 / 16** faults caught by the named layer. Real-model validation (Claude
+as data agent and blind data reviewer, offline CI replay) is the next step after this PR lands.

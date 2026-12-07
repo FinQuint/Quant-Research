@@ -166,10 +166,13 @@ def check_plan(proposal, *, card, catalog, registry, policy, run_id=None, code_v
             try:
                 entry = catalog.get(ref)
                 pinned = dict(card.dataset_versions).get(entry.dataset_id)
+                latest = catalog.latest_entry(entry.dataset_id) if hasattr(catalog, "latest_entry") else None
                 if pinned is None:
                     problems.append(f"{where}: dataset {ref} is not pinned on the task card")
                 elif pinned != entry.version:
                     problems.append(f"{where}: dataset {ref} differs from the card's pin {entry.dataset_id}@{pinned}")
+                elif latest is not None and latest.version != entry.version:
+                    problems.append(f"{where}: dataset {ref} is superseded by {latest.ref}")
                 else:
                     catalog.load(ref)   # re-hashes the file: a tampered dataset fails here
             except ValueError as exc:

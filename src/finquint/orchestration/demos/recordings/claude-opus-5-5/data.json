@@ -1,0 +1,72 @@
+{
+ "capabilities": {
+  "context_window": 200000
+ },
+ "format": 1,
+ "plug": "claude:claude-opus-5-5",
+ "replies": {
+  "06a1db4ead859d8744c49afccf571e13815a58b3693e1edb275f56f722c000ff": {
+   "model": "claude-opus-5-5",
+   "text": "{\"escalate\":\"No approved feed can satisfy this card. It asks for an intraday SPX options implied-volatility chain (strikes, expiries, delta, IV) as 15-minute snapshots. Every registered source is a single-symbol open/close equity bar series. local_staging/raw_alpha_bars has date, ticker, px_open and px_close. sim_equities alpha_v1 and alpha_v2 carry ALPHA bars, and wrong_ticker carries OMEGA bars, all with only timestamp/symbol/open/close/event_time/availability_time. None of them covers SPX, has option fields (strike, expiry, delta, implied volatility), or provides 15-minute intraday frequency. Any proposal would fail criteria c_options and c_intraday or would require inventing a feed or path. A human needs to register an approved SPX options IV feed before 'spx_options_iv' can be ingested.\"}",
+   "usage": {
+    "exact": true,
+    "input_tokens": 2473,
+    "output_tokens": 303
+   }
+  },
+  "0915b44873fa1447fd349090ad5a9a05e781575eb07d5ac402957d905ce8142d": {
+   "model": "claude-opus-5-5",
+   "text": "{\"dataset_id\":\"equity_alpha\",\"feed_id\":\"sim_equities\",\"feed_params\":{\"series_id\":\"alpha_v2\"},\"column_mapping\":{\"timestamp\":\"timestamp\",\"symbol\":\"symbol\",\"open\":\"open\",\"close\":\"close\",\"event_time\":\"event_time\",\"availability_time\":\"availability_time\"},\"symbols\":[\"ALPHA\"],\"description\":\"Refresh of equity_alpha: daily open/close bars for ALPHA from the simulated equity feed (sim_equities series alpha_v2, 200 rows). Supersedes the equity_alpha@1 content, extending history beyond the prior 180-bar series.\",\"rationale\":\"The card asks to refresh the existing dataset equity_alpha from sim_equities series alpha_v2. That series is registered in the Feed Catalog. Its profile shows 200 rows for the single symbol ALPHA, zero invalid symbols, and the standard columns.\\n\\nThe mapping is identity and includes event_time and availability_time, so the host can run point-in-time checks.\\n\\nThe symbols filter is restricted to ALPHA, which meets max_symbols=1.\\n\\nI am not proposing any split dates. The card requires the existing frozen split anchor (train_start 2024-01-02, train_end 2024-07-08, test_start 2024-07-09) to be preserved while the test window is extended. The host should derive and freeze that from equity_alpha@1's split.\\n\\nIf the host treats equity_alpha as a colliding static catalog ID rather than a versioned refresh target, this should be escalated to the human approver rather than renamed. Renaming would break the card's refresh and anchor-preservation intent.\"}",
+   "usage": {
+    "exact": true,
+    "input_tokens": 2745,
+    "output_tokens": 872
+   }
+  },
+  "0d2515e3e40845bc7ff4d59fce5a6b8f8cfc8607b60ac935a9557a8f23bb337b": {
+   "model": "claude-opus-5-5",
+   "text": "{\"dataset_id\":\"equity_alpha\",\"feed_id\":\"sim_equities\",\"feed_params\":{\"series_id\":\"alpha_v1\"},\"column_mapping\":{\"timestamp\":\"timestamp\",\"symbol\":\"symbol\",\"open\":\"open\",\"close\":\"close\",\"event_time\":\"event_time\",\"availability_time\":\"availability_time\"},\"symbols\":[\"ALPHA\"],\"description\":\"Simulated deterministic daily open/close bars for ALPHA from sim_equities series alpha_v1 (180 rows), with event_time and availability_time for point-in-time checks. Synthetic data, not market data.\",\"rationale\":\"The card names feed sim_equities, series alpha_v1, and dataset_id equity_alpha. This series profile has exactly the canonical columns (timestamp, symbol, open, close, event_time, availability_time), a single symbol ALPHA, zero invalid symbols, and 180 rows, which meets min_total_bars=120. equity_alpha does not collide with the existing catalog ID demo_prices. The mapping is identity, and the symbol filter is limited to ALPHA (max 1). The split is left for the host to derive. Schema, quality, PIT, anomaly, and split checks are deferred to the host pipeline.\"}",
+   "usage": {
+    "exact": true,
+    "input_tokens": 2492,
+    "output_tokens": 409
+   }
+  },
+  "32c8e90061a1c86f2a66095ce0515026dc17b6d40ad8e9708e65f50097c4e452": {
+   "model": "claude-opus-5-5",
+   "text": "{\"dataset_id\":\"alpha_mapped\",\"feed_id\":\"local_staging\",\"feed_params\":{\"file_id\":\"raw_alpha_bars\"},\"column_mapping\":{\"date\":\"timestamp\",\"ticker\":\"symbol\",\"px_open\":\"open\",\"px_close\":\"close\"},\"symbols\":[\"ALPHA\"],\"description\":\"Daily open/close bars for ALPHA from local_staging file raw_alpha_bars (180 rows). Source columns date, ticker, px_open and px_close are mapped to canonical timestamp, symbol, open and close.\",\"rationale\":\"The card names local_staging file raw_alpha_bars, dataset_id alpha_mapped and symbol ALPHA. The file profile shows non-canonical columns, so the mapping renames date->timestamp, ticker->symbol, px_open->open and px_close->close (float64 prices) to produce the required canonical columns. The symbols filter keeps only ALPHA, within the 1-symbol limit. 180 rows exceeds min_total_bars of 120, which should allow a valid host-derived split. There is no event_time or availability_time column in the source, so neither is mapped. The dataset_id alpha_mapped does not collide with demo_prices. Split dates are left to the host.\"}",
+   "usage": {
+    "exact": true,
+    "input_tokens": 2529,
+    "output_tokens": 556
+   }
+  },
+  "6c44ea65743a5327865f92576b99f455ed72d54a4937f9ad7dd76b6a2aecbab7": {
+   "model": "claude-opus-5-5",
+   "text": "{\"verdict\":\"accept\",\"reasons\":[\"Feed, file, dataset_id and symbol all match the card: local_staging, feed://local_staging/raw_alpha_bars, alpha_mapped, ALPHA.\",\"The canonical columns timestamp, symbol, open and close are present. The description says they were mapped from the source columns date, ticker, px_open and px_close.\",\"All deterministic checks passed: scope, schema, quality, PIT, anomaly and split.\",\"The daily-bar profile is consistent. There are 180 bars from 2024-01-02 to 2024-09-09 with a maximum gap of 3 days (weekends) and a maximum absolute daily return under 1%.\",\"The split is frozen at 135 train and 45 test bars, a test fraction of 0.25.\",\"No sign of goal drift, filtering, or mixing with the existing demo_prices@1 (DEMO) dataset.\"],\"criteria\":[{\"id\":\"c_source\",\"satisfied\":true,\"finding\":\"The profile shows feed_id local_staging, uri feed://local_staging/raw_alpha_bars, dataset_id alpha_mapped, and symbols exactly [ALPHA], which matches the card.\"},{\"id\":\"c_map\",\"satisfied\":true,\"finding\":\"Columns are exactly [timestamp, symbol, open, close], mapped from date, ticker, px_open and px_close. The schema, quality and split checks all passed, with a frozen 135/45 split and a valid split digest.\"}]}",
+   "usage": {
+    "exact": true,
+    "input_tokens": 1877,
+    "output_tokens": 681
+   }
+  },
+  "afa78746d117d6f1b58c7877d3a347109c01619d0c45f9b37b9bb8495fd148a1": {
+   "model": "claude-opus-5-5",
+   "text": "{\"verdict\":\"accept\",\"reasons\":[\"The profile refreshes dataset_id equity_alpha (refresh_of equity_alpha@1) from feed sim_equities, uri feed://sim_equities/alpha_v2. It has 200 daily bars for ALPHA only, which matches the card.\",\"The frozen split anchor is unchanged from equity_alpha@1: train 2024-01-02 to 2024-07-08, test_start 2024-07-09. Only test_end moves, from 2024-09-09 to 2024-10-07, which extends the test window as the card requires.\",\"Bar counts are internally consistent with a weekday daily calendar: 135 train, 65 test, 200 total, and a max gap of 3 days (weekends). The prior 180-bar series ended at the old test_end.\",\"All deterministic checks passed. Price ranges and the max daily return (~0.97%) show nothing suspicious, and the description accurately reflects the refresh.\"],\"criteria\":[{\"id\":\"c_refresh\",\"satisfied\":true,\"finding\":\"dataset_id is equity_alpha with refresh_of equity_alpha@1. Feed is sim_equities and the uri is feed://sim_equities/alpha_v2. The data covers the single symbol ALPHA with 200 daily bars (2024-01-02 to 2024-10-07), as the card specifies.\"},{\"id\":\"c_anchor\",\"satisfied\":true,\"finding\":\"train_start (2024-01-02), train_end (2024-07-08) and test_start (2024-07-09) are identical to equity_alpha@1. test_end extends from 2024-09-09 to 2024-10-07 under split version 2, adding the ~20 new bars to the test window only.\"}]}",
+   "usage": {
+    "exact": true,
+    "input_tokens": 2125,
+    "output_tokens": 899
+   }
+  },
+  "bcefe1e0fe0707bc34e4643fef5c01a91dcde8083d634ec7bf88d55cd177811e": {
+   "model": "claude-opus-5-5",
+   "text": "{\"verdict\":\"accept\",\"reasons\":[\"The profile matches the card: symbol ALPHA, feed sim_equities, URI feed://sim_equities/alpha_v1 (series alpha_v1), dataset_id equity_alpha, and daily open/close bars with PIT columns.\",\"All deterministic checks passed: scope, schema, quality, pit, anomaly and split.\",\"There are no signs of goal drift or suspicious filtering. ALPHA has 180 bars from 2024-01-02 to 2024-09-09, a max gap of 3 days consistent with weekends, a max absolute daily return under 1%, and a plausible close range of 100.02 to 104.42.\",\"The split is chronological and does not overlap: train is 2024-01-02 to 2024-07-08 with 135 bars, test is 2024-07-09 to 2024-09-09 with 45 bars, a test fraction of 0.25.\",\"The description honestly states the data is synthetic and not market data.\"],\"criteria\":[{\"id\":\"c_feed\",\"satisfied\":true,\"finding\":\"feed_id is sim_equities, the URI is feed://sim_equities/alpha_v1 (series alpha_v1), and dataset_id is equity_alpha. The only symbol is ALPHA, and the bars are daily open/close as the card requires.\"},{\"id\":\"c_quality\",\"satisfied\":true,\"finding\":\"The schema, quality, pit, anomaly and split checks all passed, as did scope. PIT columns (event_time, availability_time) were validated. Per-symbol stats show no anomalies: max gap is 3 days, and max absolute daily return is 0.0097.\"}]}",
+   "usage": {
+    "exact": true,
+    "input_tokens": 1845,
+    "output_tokens": 701
+   }
+  }
+ }
+}

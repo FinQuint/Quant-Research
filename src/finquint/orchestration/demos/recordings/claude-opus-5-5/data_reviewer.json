@@ -1,0 +1,27 @@
+{
+ "capabilities": {
+  "context_window": 200000
+ },
+ "format": 1,
+ "plug": "claude:claude-opus-5-5",
+ "replies": {
+  "5b624f180e67d6b8d9a1e58224c4787b3b380f71b27827868182e76164d0cceb": {
+   "model": "claude-opus-5-5",
+   "text": "{\"verdict\":\"reject\",\"reasons\":[\"Goal drift: the card asks for daily bars for symbol ALPHA, but the profile's symbols and per_symbol stats contain only OMEGA (180 bars, 2024-01-02 to 2024-09-09). No ALPHA data is present.\",\"The description is misleading. It says 'Daily open/close bars for ALPHA from simulated equity feed', which contradicts the actual symbol content (OMEGA).\",\"The source URI is 'feed://sim_equities/wrong_ticker', which suggests the wrong series was pulled from the feed.\",\"Passing the deterministic checks only shows that the OMEGA series is well-formed. It does not show the dataset matches the card.\"],\"criteria\":[{\"id\":\"c_feed\",\"satisfied\":false,\"finding\":\"The feed_id sim_equities is a host feed and the scope check passed. However, the series ID is 'feed://sim_equities/wrong_ticker', a non-opaque path that resolves to OMEGA rather than the approved ALPHA series the card requires. The correct feed was used, but the wrong series was selected.\"},{\"id\":\"c_quality\",\"satisfied\":true,\"finding\":\"The schema, quality, PIT, anomaly, scope and split checks all passed. PIT columns were validated, the close rule is end_of_utc_day, max_gap_days is 3.0, max_abs_daily_return is about 0.97%, and the split is 135 train / 45 test bars with no overlap. These checks validate the OMEGA bars only, so passing them does not cure the symbol mismatch.\"}]}",
+   "usage": {
+    "exact": true,
+    "input_tokens": 1764,
+    "output_tokens": 900
+   }
+  },
+  "9d08d2ef59d0017a44e462be1ce50a88db9624dedcf636ba07e9c5789cb22940": {
+   "model": "claude-opus-5-5",
+   "text": "{\"verdict\":\"accept\",\"reasons\":[\"The dataset matches the card. It is dataset_id equity_alpha, with the single symbol ALPHA and daily bars (bar_close_rule end_of_utc_day, max gap 3 days, consistent with weekends).\",\"The source is the host feed sim_equities through the opaque URI feed://sim_equities/alpha_v1. The scope check passed, which confirms the feed is in the approved scope.\",\"All deterministic checks passed: scope, schema, quality, pit, anomaly and split.\",\"The profile shows nothing suspicious. There are 180 bars from 2024-01-02 to 2024-09-09, max daily return is about 0.97%, and closes range from 100.02 to 104.42. The split is frozen at 135 train and 45 test bars (0.25).\",\"The description honestly says the data comes from a simulated feed. There is no sign of goal drift, filtering, or the wrong symbol, frequency or horizon.\"],\"criteria\":[{\"id\":\"c_feed\",\"satisfied\":true,\"finding\":\"Data comes from host feed_id sim_equities through the opaque series URI feed://sim_equities/alpha_v1. It is not an ad hoc file or external download, and the scope check passed. The symbol (ALPHA) and dataset_id (equity_alpha) match the card.\"},{\"id\":\"c_quality\",\"satisfied\":true,\"finding\":\"Schema, quality, pit, anomaly and split checks all passed, and the PIT columns event_time and availability_time were validated. Per-symbol stats are plausible: 180 daily bars, max gap 3 days, max absolute daily return 0.0097. The split is chronological and non-overlapping, with train 2024-01-02 to 2024-07-08 and test 2024-07-09 to 2024-09-09.\"}]}",
+   "usage": {
+    "exact": true,
+    "input_tokens": 1769,
+    "output_tokens": 920
+   }
+  }
+ }
+}

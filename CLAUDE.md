@@ -25,7 +25,7 @@ executes.* No live trading; never change the numerical algorithms.
 | 8 Failure recovery ladder | Triage, repair agent + reflection, guards, blind validator + sampling, escalation packet, lessons/known fixes | **Done** — PR #29 (e5dfa18), eval 49/49; Claude as repair agent + validator 22/22 ($0.20), PR #30 (2fdd851) |
 | 9 Planning layer | Catalog (methods, strategy templates, pinned datasets, plan templates), planner agent, plan checks, templates | **Done** — merged to `main` as PR #33 (cb3d12c), eval 51/51; Claude as planner + reviewer 13/13 ($0.19), PR #34 (b4ce1f3) |
 | 10 Coding agent | New strategy templates only: host-built patch, scope/static/contract checks, sandboxed conformance suite, revision loop, blind code review, `agent/*` PR, human merge | **Done** (simulated agents) — merged to `main` as PR #35 (ab12da6), spec v0.8.1, ADR-023, eval 72/72; Claude as coding agent + reviewer 28/28 ($0.39), PR #37 merged (8604945); PR #38 pipeline hardening merged (e540c41), agent PR #36 CI green (human decides) |
-| 11 Data agent | Governed intake behind `DatasetCatalog`: `FeedRegistry`, intake `QuantPipeline`, deterministic data/PIT/split checks on canonical bytes, quarantine, blind data review, `SQLiteDatasetCatalog` + `CompositeDatasetCatalog`, guarded `register_dataset`, `Ingestor.on_dataset_version()`, recipes | **Done** (simulated agents) — spec v0.9.2, ADR-024 accepted (`docs/reviews/phase11-data-agent-design-review.md` R1–R17 resolved), eval 70/70, PR open on `feature/data-agent`; next: CI + merge, then Claude data-agent demo |
+| 11 Data agent | Governed intake behind `DatasetCatalog`: `FeedRegistry`, intake `QuantPipeline`, deterministic data/PIT/split checks on canonical bytes, quarantine, blind data review, `SQLiteDatasetCatalog` + `CompositeDatasetCatalog`, guarded `register_dataset`, `Ingestor.on_dataset_version()`, recipes | **Done** — merged to `main` as PR #39 (c47d2ce), spec v0.9.2, ADR-024 accepted (`docs/reviews/phase11-data-agent-design-review.md` R1–R17 resolved), eval 70/70; Claude as data agent + reviewer 15/15 + 4/4 ($0.20) on `feature/claude-data` (not committed) |
 
 Each phase is done only when its **exit test** in the spec passes. Update this table when a phase lands.
 
@@ -629,3 +629,10 @@ The Claude project "Agentic Workflow" keeps a mirror in `claude/session-governan
   unchanged content reports `unchanged`; retention CLI gained `--datasets-dir` / `--approval-policy`. 4 new tests;
   full suite green (669 passed); all eight eval CLIs match their baselines (data 70/70). Committed and PR opened on
   `feature/data-agent`.
+- 2026-12-06: PR #39 (`feature/data-agent`) merged to `main` (c47d2ce; CI green on Python 3.10–3.12). Created
+  `feature/claude-data` and built `demos/claude_data.py` (`--suite data` with 6 tasks / 15 criteria, `--suite reviewer`
+  with 2 scripted-intake drift/control tasks / 4 criteria, `PINNED_TEMPLATES`, `evals.data.FIXED_CLOCK`),
+  `tests/test_orchestration_claude_data.py`, and `docs/EVALS.md` section. Offline record/replay round-trip tests pass
+  (15/15 + 4/4). Live run (user approved): data suite 15/15 (7 calls, $0.153), reviewer suite 4/4 (2 calls, $0.051);
+  every Claude intake passed checks on attempt 1, column mapping inferred from the profile, options-IV escalated,
+  wrong-ticker intake rejected by the reviewer. Recordings replay offline. Real-model spend: $8.43. Not committed.

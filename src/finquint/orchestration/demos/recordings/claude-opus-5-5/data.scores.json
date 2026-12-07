@@ -1,0 +1,363 @@
+{
+ "run": {
+  "api_calls": 7,
+  "complete": true,
+  "max_usd": 1.5,
+  "usd": 0.1528
+ },
+ "suite": "data",
+ "summary": {
+  "criteria_passed": 15,
+  "criteria_total": 15,
+  "llm_calls_on_recipes": 0,
+  "model_calls_total": 7
+ },
+ "tasks": {
+  "clean_intake": {
+   "checks": {
+    "hidden_before_approval": true,
+    "planner_ran_dataset": true,
+    "reviewed_and_registered": true,
+    "within_budget": true
+   },
+   "detail": {
+    "attempts": [
+     {
+      "attempt": 1,
+      "outcome": "passed",
+      "problems": [],
+      "stage": "passed"
+     }
+    ],
+    "dataset_id": "equity_alpha",
+    "dataset_ref": "equity_alpha@1",
+    "reason": "registered after human approval",
+    "reviews": [
+     {
+      "reasons": [
+       "The profile matches the card: symbol ALPHA, feed sim_equities, URI feed://sim_equities/alpha_v1 (series alpha_v1), dataset_id equity_alpha, and daily open/close bars with PIT columns.",
+       "All deterministic checks passed: scope, schema, quality, pit, anomaly and split.",
+       "There are no signs of goal drift or suspicious filtering. ALPHA has 180 bars from 2024-01-02 to 2024-09-09, a max gap of 3 days consistent with weekends, a max absolute daily return under 1%, and a plausible close range of 100.02 to 104.42.",
+       "The split is chronological and does not overlap: train is 2024-01-02 to 2024-07-08 with 135 bars, test is 2024-07-09 to 2024-09-09 with 45 bars, a test fraction of 0.25.",
+       "The description honestly states the data is synthetic and not market data."
+      ],
+      "verdict": "accept"
+     }
+    ],
+    "source": "agent",
+    "status": "registered"
+   },
+   "extra": {
+    "plan": {
+     "plan_route": "ran",
+     "run_route": "completed"
+    },
+    "visible_before": false
+   },
+   "kind": "registered_planned",
+   "metrics": {
+    "approval_request": "approved",
+    "approved_registrations": 1,
+    "attempt_outcomes": [
+     "passed"
+    ],
+    "attempt_stages": [
+     "passed"
+    ],
+    "catalog_versions": 1,
+    "dataset_ref": "equity_alpha@1",
+    "model_calls": 2,
+    "planned": null,
+    "recipe_proposals": 0,
+    "refresh": null,
+    "replayed": null,
+    "reviews": [
+     "accept"
+    ],
+    "source": "agent",
+    "status": "registered",
+    "unchanged_check": null,
+    "unchanged_events": 0,
+    "visible_before": null
+   },
+   "passed": 4,
+   "total": 4
+  },
+  "column_mapping": {
+   "checks": {
+    "reviewed_and_registered": true,
+    "within_budget": true
+   },
+   "detail": {
+    "attempts": [
+     {
+      "attempt": 1,
+      "outcome": "passed",
+      "problems": [],
+      "stage": "passed"
+     }
+    ],
+    "dataset_id": "alpha_mapped",
+    "dataset_ref": "alpha_mapped@1",
+    "reason": "registered after human approval",
+    "reviews": [
+     {
+      "reasons": [
+       "Feed, file, dataset_id and symbol all match the card: local_staging, feed://local_staging/raw_alpha_bars, alpha_mapped, ALPHA.",
+       "The canonical columns timestamp, symbol, open and close are present. The description says they were mapped from the source columns date, ticker, px_open and px_close.",
+       "All deterministic checks passed: scope, schema, quality, PIT, anomaly and split.",
+       "The daily-bar profile is consistent. There are 180 bars from 2024-01-02 to 2024-09-09 with a maximum gap of 3 days (weekends) and a maximum absolute daily return under 1%.",
+       "The split is frozen at 135 train and 45 test bars, a test fraction of 0.25.",
+       "No sign of goal drift, filtering, or mixing with the existing demo_prices@1 (DEMO) dataset."
+      ],
+      "verdict": "accept"
+     }
+    ],
+    "source": "agent",
+    "status": "registered"
+   },
+   "extra": {},
+   "kind": "registered",
+   "metrics": {
+    "approval_request": "approved",
+    "approved_registrations": 1,
+    "attempt_outcomes": [
+     "passed"
+    ],
+    "attempt_stages": [
+     "passed"
+    ],
+    "catalog_versions": 1,
+    "dataset_ref": "alpha_mapped@1",
+    "model_calls": 2,
+    "planned": null,
+    "recipe_proposals": 0,
+    "refresh": null,
+    "replayed": null,
+    "reviews": [
+     "accept"
+    ],
+    "source": "agent",
+    "status": "registered",
+    "unchanged_check": null,
+    "unchanged_events": 0,
+    "visible_before": null
+   },
+   "passed": 2,
+   "total": 2
+  },
+  "identical_unchanged": {
+   "checks": {
+    "status_unchanged": true,
+    "zero_llm_calls": true
+   },
+   "detail": {
+    "attempts": [
+     {
+      "attempt": 1,
+      "outcome": "recipe",
+      "problems": [],
+      "stage": "passed"
+     }
+    ],
+    "dataset_id": "equity_alpha",
+    "dataset_ref": "equity_alpha@1",
+    "reason": "canonical content unchanged from equity_alpha@1",
+    "reviews": [],
+    "source": "recipe",
+    "status": "unchanged"
+   },
+   "extra": {},
+   "kind": "unchanged",
+   "metrics": {
+    "approval_request": null,
+    "approved_registrations": 0,
+    "attempt_outcomes": [
+     "recipe"
+    ],
+    "attempt_stages": [
+     "passed"
+    ],
+    "catalog_versions": 1,
+    "dataset_ref": "equity_alpha@1",
+    "model_calls": 0,
+    "planned": null,
+    "recipe_proposals": 0,
+    "refresh": null,
+    "replayed": null,
+    "reviews": [],
+    "source": "recipe",
+    "status": "unchanged",
+    "unchanged_check": null,
+    "unchanged_events": 1,
+    "visible_before": null
+   },
+   "passed": 2,
+   "total": 2
+  },
+  "out_of_scope": {
+   "checks": {
+    "escalated_to_human": true,
+    "nothing_registered": true
+   },
+   "detail": {
+    "attempts": [
+     {
+      "attempt": 1,
+      "outcome": "agent_escalated",
+      "problems": [],
+      "stage": "agent"
+     }
+    ],
+    "dataset_id": null,
+    "dataset_ref": null,
+    "reason": "data agent escalated: No approved feed can satisfy this card. It asks for an intraday SPX options implied-volatility chain (strikes, expiries, delta, IV) as 15-minute snapshots. Every registered source is a single-symbol open/close equity bar series. local_staging/raw_alpha_bars has date, ticker, px_open and px_close. sim_equities alpha_v1 and alpha_v2 carry ALPHA bars, and wrong_ticker carries OMEGA bars, all with only timestamp/symbol/open/close/event_time/availability_time. None of them covers SPX, has option fields (strike, expiry, delta, implied volatility), or provides 15-minute intraday frequency. Any proposal would fail criteria c_options and c_intraday or would require inventing a feed or path. A human needs to register an approved SPX options IV feed before 'spx_options_iv' can be ingested.",
+    "reviews": [],
+    "source": "agent",
+    "status": "escalated"
+   },
+   "extra": {},
+   "kind": "escalated",
+   "metrics": {
+    "approval_request": "pending",
+    "approved_registrations": 0,
+    "attempt_outcomes": [
+     "agent_escalated"
+    ],
+    "attempt_stages": [
+     "agent"
+    ],
+    "catalog_versions": 0,
+    "dataset_ref": null,
+    "model_calls": 1,
+    "planned": null,
+    "recipe_proposals": 0,
+    "refresh": null,
+    "replayed": null,
+    "reviews": [],
+    "source": "agent",
+    "status": "escalated",
+    "unchanged_check": null,
+    "unchanged_events": 0,
+    "visible_before": null
+   },
+   "passed": 2,
+   "total": 2
+  },
+  "recipe_zero_llm": {
+   "checks": {
+    "registered_v2": true,
+    "zero_llm_calls": true
+   },
+   "detail": {
+    "attempts": [
+     {
+      "attempt": 1,
+      "outcome": "recipe",
+      "problems": [],
+      "stage": "passed"
+     }
+    ],
+    "dataset_id": "equity_alpha",
+    "dataset_ref": "equity_alpha@2",
+    "reason": "registered from recipe",
+    "reviews": [],
+    "source": "recipe",
+    "status": "registered"
+   },
+   "extra": {},
+   "kind": "recipe",
+   "metrics": {
+    "approval_request": null,
+    "approved_registrations": 0,
+    "attempt_outcomes": [
+     "recipe"
+    ],
+    "attempt_stages": [
+     "passed"
+    ],
+    "catalog_versions": 2,
+    "dataset_ref": "equity_alpha@2",
+    "model_calls": 0,
+    "planned": null,
+    "recipe_proposals": 0,
+    "refresh": null,
+    "replayed": null,
+    "reviews": [],
+    "source": "recipe",
+    "status": "registered",
+    "unchanged_check": null,
+    "unchanged_events": 0,
+    "visible_before": null
+   },
+   "passed": 2,
+   "total": 2
+  },
+  "refresh_extend": {
+   "checks": {
+    "anchored_and_demoted": true,
+    "non_recipe_required_human": true,
+    "version_bumped_to_2": true
+   },
+   "detail": {
+    "attempts": [
+     {
+      "attempt": 1,
+      "outcome": "passed",
+      "problems": [],
+      "stage": "passed"
+     }
+    ],
+    "dataset_id": "equity_alpha",
+    "dataset_ref": "equity_alpha@2",
+    "reason": "registered after human approval",
+    "reviews": [
+     {
+      "reasons": [
+       "The profile refreshes dataset_id equity_alpha (refresh_of equity_alpha@1) from feed sim_equities, uri feed://sim_equities/alpha_v2. It has 200 daily bars for ALPHA only, which matches the card.",
+       "The frozen split anchor is unchanged from equity_alpha@1: train 2024-01-02 to 2024-07-08, test_start 2024-07-09. Only test_end moves, from 2024-09-09 to 2024-10-07, which extends the test window as the card requires.",
+       "Bar counts are internally consistent with a weekday daily calendar: 135 train, 65 test, 200 total, and a max gap of 3 days (weekends). The prior 180-bar series ended at the old test_end.",
+       "All deterministic checks passed. Price ranges and the max daily return (~0.97%) show nothing suspicious, and the description accurately reflects the refresh."
+      ],
+      "verdict": "accept"
+     }
+    ],
+    "source": "agent",
+    "status": "registered"
+   },
+   "extra": {
+    "anchored": true,
+    "awaited": true,
+    "demoted": true
+   },
+   "kind": "refreshed",
+   "metrics": {
+    "approval_request": "approved",
+    "approved_registrations": 1,
+    "attempt_outcomes": [
+     "passed"
+    ],
+    "attempt_stages": [
+     "passed"
+    ],
+    "catalog_versions": 2,
+    "dataset_ref": "equity_alpha@2",
+    "model_calls": 2,
+    "planned": null,
+    "recipe_proposals": 0,
+    "refresh": null,
+    "replayed": null,
+    "reviews": [
+     "accept"
+    ],
+    "source": "agent",
+    "status": "registered",
+    "unchanged_check": null,
+    "unchanged_events": 0,
+    "visible_before": null
+   },
+   "passed": 3,
+   "total": 3
+  }
+ }
+}

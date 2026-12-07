@@ -61,11 +61,30 @@ class DatasetEntry:
                 "description": self.description, "split": self.split.to_dict(), "sha256": self.sha256}
 
 
+def _latest(entries):
+    """Highest version: numeric when every version is an integer (so "10" beats "9"), otherwise the
+    last listed. None for no entries."""
+    if not entries:
+        return None
+    if all(e.version.isdigit() for e in entries):
+        return max(entries, key=lambda e: int(e.version))
+    return entries[-1]
+
+
 class DatasetCatalog:
     """Interface: entries(), get(ref), load(ref, window=None) -> validated bars."""
 
     def entries(self):
         raise NotImplementedError
+
+    def latest_entry(self, dataset_id):
+        return _latest([e for e in self.entries() if e.dataset_id == dataset_id])
+
+    def latest_entries(self):
+        grouped = {}
+        for entry in self.entries():
+            grouped.setdefault(entry.dataset_id, []).append(entry)
+        return tuple(_latest(grouped[k]) for k in sorted(grouped))
 
     def get(self, ref):
         dataset_id, version = parse_ref(ref)

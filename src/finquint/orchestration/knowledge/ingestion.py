@@ -105,6 +105,10 @@ class Ingestor:
         self.store.put(item)
         return IngestReport("experiment_verified", (item.ref,), tuple(demote_superseded(self.store)))
 
+    def current_datasets(self):
+        """Current known version per dataset ID (from on_dataset_version events)."""
+        return dict(self._get("datasets") or {})
+
     def on_dataset_version(self, name, version):
         known = self._get("datasets") or {}
         if known.get(name) == version:
@@ -138,18 +142,32 @@ class Ingestor:
             pending.extend(support.supports)
         return False
 
+    @staticmethod
+    def _run_dataset(state):
+        refs = set()
+        for call in state["plan"].get("calls") or ():
+            ref = (call.get("parameters") or {}).get("dataset")
+            if isinstance(ref, str) and "@" in ref:
+                refs.add(ref)
+        for src in state["plan"].get("sources") or ():
+            uri = src.get("uri") or ""
+            if isinstance(uri, str) and uri.startswith("dataset:") and "@" in uri[8:]:
+                refs.add(uri[8:])
+        return next(iter(refs)) if len(refs) == 1 else None
+
     def on_run_completed(self, state):
         """Succeeded task outputs of a completed run become authoritative evidence."""
         if state.get("status") != "completed":
             return IngestReport("run_completed", skipped=True)
         run_id = state["plan"]["run_id"]
+        dataset = self._run_dataset(state)
         added = []
         for task_id, task in sorted(state["tasks"].items()):
             if task["status"] != "succeeded":
                 continue
             item = Evidence(f"run-{run_id}-{task_id}", task["output_digest"][:12], task_id,
                             json.dumps(task["output"], sort_keys=True), run_id=run_id,
-                            source=f"run:{run_id}/{task_id}")
+                            dataset=dataset, source=f"run:{run_id}/{task_id}")
             self.store.put(item)
             added.append(item.ref)
         return IngestReport("run_completed", tuple(added))

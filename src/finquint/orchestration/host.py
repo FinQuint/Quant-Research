@@ -16,6 +16,7 @@ Phases 1-6 each added an opt-in piece. A trusted host process builds them like t
     RecoveryLadder (opt-in)       triage, repair agent, guards, blind validator, escalation (Phase 8)
     PlanningService (opt-in)      catalog-governed planner, plan checks, blind plan review (Phase 9)
     CodingService (opt-in)        strategy coding agent, static + sandbox checks, PR path (Phase 10)
+    DataService (opt-in)          governed dataset intake behind DatasetCatalog (roadmap Phase 11)
 
 The Stack holds no state of its own beyond the database: a crashed host is replaced by a new
 Stack over the same directory, then recover() settles the outbox before anything else runs.
@@ -35,6 +36,9 @@ from .adapters import action_for_call, ledger_for, status_for_task
 from .coding.loop import CodingService
 from .coding.policy import CodingPolicy
 from .context.evidence import SQLiteEvidenceStore, current_items
+from .data.catalog import CompositeDatasetCatalog, SQLiteDatasetCatalog
+from .data.intake import DataService
+from .data.policy import DataPolicy
 from .gate.approvals import ApprovalPolicy, ApprovalService
 from .gate.capabilities import CapabilityAuthority
 from .gate.decide import GateDecision, GatePolicy, decide, default_policy
@@ -116,7 +120,8 @@ class Stack:
                  max_workers=1, tracer_factory=None, recovery_policy=None, repairer=None, validator=None,
                  pricing=None, dataset_catalog=None, planning_policy=None, planner_agent=None,
                  plan_reviewer=None, planning_cost_cap_usd=None, coding_policy=None, coding_sandbox=None,
-                 coder_agent=None, code_reviewer=None, templates=None, repo_root=None):
+                 coder_agent=None, code_reviewer=None, templates=None, repo_root=None,
+                 data_policy=None, data_feeds=None, data_agent=None, data_reviewer=None):
         if approval_key == capability_key:
             raise ValueError("the approval key and the capability key must differ")
         if not isinstance(approval_policy, ApprovalPolicy):
@@ -158,6 +163,19 @@ class Stack:
                                          policy=recovery_policy, gate=self.gate, audit=self.audit, repairer=repairer,
                                          validator=validator, pricing=pricing, clock=clock)
             self.workflow.review = self.ladder.review
+        # Build the dataset catalog once, before planning and coding, so every service reads the
+        # same catalog: with data intake on, the planner sees registered datasets (roadmap Phase 11).
+        self.data_catalog = dataset_catalog
+        if data_policy is not None:
+            if data_feeds is None:
+                raise ValueError("data_feeds is required when data_policy is configured")
+            if not isinstance(data_policy, DataPolicy):
+                data_policy = DataPolicy.from_file(data_policy)
+            if not isinstance(dataset_catalog, (SQLiteDatasetCatalog, CompositeDatasetCatalog)):
+                dynamic = SQLiteDatasetCatalog(self.db, self.directory / "datasets", clock=clock)
+                self.data_catalog = (dynamic if dataset_catalog is None
+                                     else CompositeDatasetCatalog(dataset_catalog, dynamic))
+        dataset_catalog = self.data_catalog
         self.planning = None
         if planning_policy is not None:
             if dataset_catalog is None:
@@ -176,6 +194,10 @@ class Stack:
             self.coding = CodingService(self, policy=coding_policy, catalog=dataset_catalog, sandbox=coding_sandbox,
                                         coder=coder_agent, reviewer=code_reviewer, repo_root=repo_root,
                                         templates=templates, clock=clock)
+        self.data = None
+        if data_policy is not None:
+            self.data = DataService(self, catalog=self.data_catalog, feeds=data_feeds, policy=data_policy,
+                                    agent=data_agent, reviewer=data_reviewer, clock=clock)
 
     # --- side-effect branches -----------------------------------------------------------------
 
@@ -270,6 +292,20 @@ class Stack:
             self.ingestor.on_code_sha(code_sha)
         return template
 
+    # --- data intake (roadmap Phase 11) -------------------------------------------------------
+
+    def ingest_dataset(self, card, *, recipe_key=None, card_split=None, intake_key=None):
+        """Run a governed dataset intake through the configured DataService."""
+        if self.data is None:
+            raise ValueError("this Stack has no data service configured")
+        return self.data.ingest(card, recipe_key=recipe_key, card_split=card_split, intake_key=intake_key)
+
+    def resume_dataset_registration(self, run_id, approval_record_id):
+        """Resume a dataset registration waiting on signed human approval."""
+        if self.data is None:
+            raise ValueError("this Stack has no data service configured")
+        return self.data.resume_registration(run_id, approval_record_id)
+
     # --- knowledge ----------------------------------------------------------------------------
 
     def register_experiment(self, record):
@@ -279,7 +315,8 @@ class Stack:
 
     def promote(self, claim):
         """Provisional -> verified through the deterministic verifier (knowledge.evidence_store)."""
-        result = promote(claim, store=self.evidence, metrics=self.metrics)
+        result = promote(claim, store=self.evidence, metrics=self.metrics,
+                         current_datasets=self.ingestor.current_datasets())
         with self.db:
             self.audit("claim_promoted" if result.promoted else "claim_refused", claim.claim_id,
                        {"version": claim.version, "reasons": list(result.reasons)})

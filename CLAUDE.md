@@ -24,7 +24,8 @@ executes.* No live trading; never change the numerical algorithms.
 | 7 Full-stack soak | Host `Stack`, 72 h simulated campaign with faults, durable-state scorer; then a real model (Claude first) | **Done** — simulated soak PR #22; Claude plug, sweeps, rebuild switches, Claude soak 17/17 PRs #23–#28 (e9be795) |
 | 8 Failure recovery ladder | Triage, repair agent + reflection, guards, blind validator + sampling, escalation packet, lessons/known fixes | **Done** — PR #29 (e5dfa18), eval 49/49; Claude as repair agent + validator 22/22 ($0.20), PR #30 (2fdd851) |
 | 9 Planning layer | Catalog (methods, strategy templates, pinned datasets, plan templates), planner agent, plan checks, templates | **Done** — merged to `main` as PR #33 (cb3d12c), eval 51/51; Claude as planner + reviewer 13/13 ($0.19), PR #34 (b4ce1f3) |
-| 10 Coding agent | New strategy templates only: host-built patch, scope/static/contract checks, sandboxed conformance suite, revision loop, blind code review, `agent/*` PR, human merge | **Done** (simulated agents) — merged to `main` as PR #35 (ab12da6), spec v0.8.1, ADR-023, eval 72/72; Claude as coding agent + reviewer 28/28 ($0.39), agent PR #36 (open, human decides) |
+| 10 Coding agent | New strategy templates only: host-built patch, scope/static/contract checks, sandboxed conformance suite, revision loop, blind code review, `agent/*` PR, human merge | **Done** (simulated agents) — merged to `main` as PR #35 (ab12da6), spec v0.8.1, ADR-023, eval 72/72; Claude as coding agent + reviewer 28/28 ($0.39), PR #37 merged (8604945); PR #38 pipeline hardening merged (e540c41), agent PR #36 CI green (human decides) |
+| 11 Data agent | Governed intake behind `DatasetCatalog`: `FeedRegistry`, intake `QuantPipeline`, deterministic data/PIT/split checks on canonical bytes, quarantine, blind data review, `SQLiteDatasetCatalog` + `CompositeDatasetCatalog`, guarded `register_dataset`, `Ingestor.on_dataset_version()`, recipes | **Done** (simulated agents) — spec v0.9.2, ADR-024 accepted (`docs/reviews/phase11-data-agent-design-review.md` R1–R17 resolved), eval 70/70, PR open on `feature/data-agent`; next: CI + merge, then Claude data-agent demo |
 
 Each phase is done only when its **exit test** in the spec passes. Update this table when a phase lands.
 
@@ -318,6 +319,14 @@ New decisions go here first, then into a new ADR when reviewed.
   - Planning takes an optional `templates=` table (`planning_registry`, `catalog_view`, `PlanningService`);
     default = the package registry, so Phase 9 behavior and baselines are unchanged.
   - `src/finquint/orchestration/coding` is protected (paths + CODEOWNERS).
+- **2026-12-06 — Roadmap Phase 11 decisions** (data agent; spec v0.9.2, ADR-024 accepted, R1–R17 from `docs/reviews/phase11-data-agent-design-review.md` resolved).
+  - Storage & freshness: `SQLiteDatasetCatalog` + immutable content-addressed CSV files under `<host_dir>/datasets/<sha256>.csv` (re-hashed on every `load()`), composed with static `FileDatasetCatalog` (`configs/datasets.json`, untouched and protected) via `CompositeDatasetCatalog` with disjoint dataset IDs. `catalog_view` and `verify/plans.py` accept only the latest version per dataset ID (old versions stay loadable for replay/audit); `on_run_completed()` tags run evidence with its pinned dataset; `promote()` takes the current-version map and refuses claims resting on non-current dataset versions. Identical canonical SHA-256 to latest is a no-op (`dataset_unchanged`, checked before approval and inside `register_dataset`). Published datasets and `catalog_datasets` are never deleted by `retention.py` (orphaned `pending/` files older than `request_ttl_seconds` unreferenced by any non-final approval request may be deleted).
+  - Quarantine & TOCTOU: passing canonical bytes are staged in `<host_dir>/datasets/pending/<sha256>.csv`; `register_dataset`'s `ProposedAction.params` (and approval fingerprint) pins `sha256` and `split_digest`; execution re-hashes the pending file (mismatch → BLOCK) and atomically `os.replace`s into `<host_dir>/datasets/<sha256>.csv` without ever re-fetching.
+  - Feeds in v1 (`orchestration/data/feeds.py`): host-owned `DataFeed` / `FeedRegistry` with `LocalFeed` (staging CSV/Parquet/JSON selected by opaque path-free `file_id`s `^[A-Za-z0-9_-]+$`, confined to staging root) and `SimulatedFeed` (deterministic eval fixtures), zero new runtime dependencies; live APIs later as optional plugs. Models see only host profiles (symbols matching `^[A-Z0-9._-]{1,16}$`, column names matching `^[A-Za-z0-9_.-]{1,64}$`, malformed headers reported by count only, never raw rows).
+  - Registration gate & recipes: guarded, ledger-idempotent `register_dataset` tool registered on `Stack` (`register_dataset` and `data_escalation` added to `configs/approval_policy.json`). Every agent-written intake (new ID or refresh) requires signed human approval (`REQUEST_HUMAN`). Caller-supplied `recipe_key` matching an approved recipe in `configs/data_policy.json` runs with 0 LLM calls, skips review, and `AUTO_CONTINUE`s when checks pass (3 agreeing accepted intakes propose a recipe).
+  - Schema, canonical CSV, splits & PIT in v1: daily bar datasets (`validate_bars`-compatible, `max_symbols: 1` (tune) + single-symbol input-validator guard in `planning/methods.py`) plus optional PIT columns (intake-validated only in v1). Canonical CSV: fixed column order, `(timestamp, symbol)` sort, UTC ISO-8601 `%Y-%m-%dT%H:%M:%SZ`, `float_format="%.8f"`, `\n`, UTF-8 without BOM; all checks run on the re-read canonical frame. Agent never chooses splits: derived from `TaskCard` dates or policy `default_test_fraction` (0.25); refreshes anchor `train_start`/`train_end`/`test_start` and only extend `test_end` (`> 0.40` escalates for human split roll). Host derives `decision_time` from the feed's `bar_close_rule` (policy default `"end_of_utc_day"` = `23:59:59Z`, or `"timestamp"`, or `"utc_time:HH:MM:SS"`; non-midnight raw timestamps under date rules fail closed) and rejects `decision_time > clock()` (injected `clock=`). Missing-value check runs on required columns only (`DataQualityCheck` unchanged); bar counts, gaps (`max_gap_days: 7` tune), and jumps (`max_abs_daily_return: 0.50` tune) are computed per symbol.
+  - Limits (tune) in protected `configs/data_policy.json`: `max_intake_attempts` 2, `max_symbols` 1, `min_total_bars` 120, `min_train_bars` 80, `min_test_bars` 40, `test_fraction` in `[0.15, 0.40]`, `default_test_fraction` 0.25, `max_missing_fraction` 0.0, `max_abs_daily_return` 0.50, `max_gap_days` 7, `bar_close_rule` `"end_of_utc_day"`, `recipe_threshold` 3.
+  - Protected paths: `src/finquint/orchestration/data` (plus `verify/data.py`, `evals/data/`, `configs/data_policy.json` under existing protected roots) must be added to `DEFAULT_PROTECTED_PATHS` and `.github/CODEOWNERS`.
 
 ## Rules
 - Work locally on a feature branch, one roadmap phase per branch/PR into `main`. Push only when asked.
@@ -601,3 +610,22 @@ The Claude project "Agentic Workflow" keeps a mirror in `claude/session-governan
   400-char description limit to `CODER_SYSTEM` (preserving offline replay via `RECORDED_CODER_SYSTEM`); added
   opt-in USD `cost_cap_usd` to `PlanningService`; wired opt-in `PlanningService` and `CodingService` onto `Stack`
   with `plan_research`, `develop_strategy`, and `activate_merged_strategy`; synced `README.md` structure tree.
+- 2026-12-06: PR #38 (`feature/pipeline-hardening`) merged to `main` (e540c41); PR #36 (`agent/claude-mean-reversion`)
+  updated against `main` and CI is now all green (Python 3.10–3.12 + protected-path gate). Roadmap Phase 11 (data
+  agent) designed, reviewed (`docs/reviews/phase11-data-agent-design-review.md`, R1–R17 all resolved), settled
+  (spec v0.9.2, ADR-024), and built on `feature/data-agent`: `orchestration/data/` (`policy`, `feeds`, `catalog`,
+  `intake`, `simulated`), `verify/data.py`, `configs/data_policy.json`, `configs/approval_policy.json`
+  (`register_dataset`, `data_escalation`), `DEFAULT_PROTECTED_PATHS` + `.github/CODEOWNERS`, `planning/methods.py`
+  single-symbol guard + latest-only `planning/planner.py` / `verify/plans.py`, `on_run_completed` dataset tag +
+  `promote(current_datasets=...)` freshness check, `retention.py` published-dataset protection + orphaned `pending/`
+  cleanup, `Stack` wiring (`ingest_dataset` / `resume_dataset_registration`), `evals/data/` (24 tasks, baseline
+  70/70: 0 LLM calls on recipes, 0 unapproved/tampered registrations, 16/16 faults caught), `docs/EVALS.md` section,
+  `tests/test_orchestration_data.py`. Suite: 665 passed (654 + 11); Phase 4–10 evals unchanged. Not committed yet.
+  Next: code review, commit, PR; then real-model Claude data-agent demo.
+- 2026-12-06: Reviewed the Phase 11 build (not committed) and fixed: `Stack` built planning/coding on the static
+  catalog while intake used the composite (planner could not see registered datasets); approvals carry
+  `base_version` and publishing fails closed (`StaleIntakeError`, BLOCK) if another version landed after the check;
+  "latest version" is numeric ("10" > "9"); the pre-check honours `max_missing_fraction`; a race that publishes
+  unchanged content reports `unchanged`; retention CLI gained `--datasets-dir` / `--approval-policy`. 4 new tests;
+  full suite green (669 passed); all eight eval CLIs match their baselines (data 70/70). Committed and PR opened on
+  `feature/data-agent`.

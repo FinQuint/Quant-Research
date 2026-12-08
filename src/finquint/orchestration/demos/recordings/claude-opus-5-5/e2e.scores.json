@@ -1,0 +1,109 @@
+{
+ "checks": {
+  "catalog_versions_and_hashes_valid": true,
+  "coding_pr_and_approved_merge": true,
+  "data_v1_approved_and_registered": true,
+  "plan_v1_ran_new_data_and_strategy": true,
+  "plan_v2_ran_refreshed_dataset": true,
+  "recipe_refresh_v2_zero_llm_anchored": true,
+  "recovery_ladder_repaired_and_validated": true,
+  "report_v1_traced_100pct": false,
+  "report_v2_traced_100pct_and_v2_claim_verified": true,
+  "strategy_loaded_only_after_merge": true,
+  "superseded_v1_plan_rejected_zero_executed": true,
+  "v1_claim_demoted_and_stale_report_escalated_zero_calls": false
+ },
+ "metrics": {
+  "agent_data_without_approval": 0,
+  "approved_data_registrations": 1,
+  "catalog_files_valid": true,
+  "catalog_versions": [
+   "1",
+   "2"
+  ],
+  "claim_v1_tier": null,
+  "claim_v2_tier": "verified",
+  "code_reviews": [
+   "accept"
+  ],
+  "code_status": "pr_opened",
+  "code_template": "mean_reversion",
+  "data_v1": {
+   "dataset_ref": "market_spy@1",
+   "model_calls": 2,
+   "source": "agent",
+   "status": "registered"
+  },
+  "data_v2": {
+   "dataset_ref": "market_spy@2",
+   "model_calls": 0,
+   "source": "recipe",
+   "status": "registered"
+  },
+  "duplicate_deliveries": 0,
+  "host_loads": 1,
+  "merge_count": 1,
+  "plan_stale": {
+   "model_calls": 1,
+   "run_route": null,
+   "source": null,
+   "status": "escalated"
+  },
+  "plan_v1": {
+   "model_calls": 2,
+   "run_route": "completed",
+   "source": "planner",
+   "status": "ran"
+  },
+  "plan_v1_uses_new_strategy": true,
+  "plan_v2": {
+   "model_calls": 2,
+   "run_route": "completed",
+   "source": "planner",
+   "status": "ran"
+  },
+  "plan_v2_uses_new_strategy": true,
+  "pr_count": 1,
+  "recovery_attempts": 1,
+  "recovery_final_run_id": "e2e-risk-r1",
+  "recovery_status": "recovered",
+  "recovery_verdicts": [
+   "accept"
+  ],
+  "report_stale_model_calls": 0,
+  "report_stale_status": "escalated",
+  "report_v1_numbers": {
+   "resolved_ok": true,
+   "total": 2,
+   "untraced": 0
+  },
+  "report_v1_status": "ok",
+  "report_v2_numbers": {
+   "resolved_ok": true,
+   "total": 3,
+   "untraced": 0
+  },
+  "report_v2_status": "ok",
+  "split_anchored": true,
+  "stale_plan_executed": 0,
+  "unapproved_merges": 0,
+  "unmerged_host_loads": 0
+ },
+ "run": {
+  "api_calls": 14,
+  "complete": true,
+  "feed": "yahoo",
+  "max_usd": 2.0,
+  "usd": 0.322
+ },
+ "summary": {
+  "agent_data_without_approval": 0,
+  "criteria_passed": 10,
+  "criteria_total": 12,
+  "recipe_model_calls": 0,
+  "stale_plan_executed": 0,
+  "stale_report_model_calls": 0,
+  "unapproved_merges": 0,
+  "unmerged_host_loads": 0
+ }
+}

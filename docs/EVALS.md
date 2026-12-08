@@ -704,3 +704,75 @@ host profile alone, chose the existing `equity_alpha` ID for the refresh (anchor
 demoted), and escalated the options-IV objective without proposing anything. The recipe and
 identical-content tasks made 0 model calls. As blind reviewer it accepted the matching intakes and
 rejected the scripted wrong-ticker intake ("the profile's symbols ... contain only OMEGA").
+
+## End-to-end multi-agent campaign & market feed (roadmap Phase 12)
+
+```powershell
+python -m finquint.orchestration.evals.e2e                   # compare with the baseline
+python -m finquint.orchestration.evals.e2e --write-baseline  # humans only
+```
+
+The Phase 12 exit test (`evals/e2e/`, protected, ADR-025) composes all governed layers onto **one**
+`Stack` and one SQLite database (`registry=None` auto-wires `planning_registry` over the shared live
+`CompositeDatasetCatalog` and `Stack.templates`, and `activate_merged_strategy()` registers a newly
+merged strategy live on the `Stack`):
+
+1. **Data intake (`v1`)**: `HttpMarketFeed` (`provider="stooq"`, wrapped in `RecordedFeed`) feeds
+   `market_spy@1` (180 daily SPY bars); hidden before approval, blind-reviewed, registered after
+   signed human approval.
+2. **Coding agent**: writes `mean_reversion` on an isolated fixture repo; static/contract/sandbox
+   conformance passes; blind code review accepts; `open_pr` + `merge_to_main`; pre-merge
+   `activate_merged_strategy()` raises `NotMerged`; human approves merge; live activation registers
+   the strategy on the `Stack`.
+3. **Planning (`v1`)**: plans and runs `mean_reversion` on `market_spy@1` (`source_review` →
+   `parameter_search` on train → `backtest` on test → `performance_summary`).
+4. **Recovery ladder**: `rolling_volatility(window=60)` on the last 40 close-to-close returns of
+   `market_spy@1`'s test window (market returns, so the stage does not depend on whether the tuned
+   strategy traded) fails the hard gate → triaged, repaired (`window=40`), reflection/guard-checked, blind-validated, and
+   recovered in `e2e-risk-r1`.
+5. **Knowledge & report (`v1`)**: promotes a verified claim on `market_spy@1` run evidence and writes
+   a 100%-traced report citing both backtest performance and recovered volatility.
+6. **Recipe refresh (`v2`)**: approved recipe `spy_daily_refresh` registers `market_spy@2` (200 bars)
+   via `AUTO_CONTINUE` with **0 LLM calls**, anchoring the frozen split and firing
+   `Ingestor.on_dataset_version("market_spy", "2")`.
+7. **Freshness enforcement**: `v1` claim automatically demotes to `provisional`; a report citing the
+   demoted claim escalates before any LLM call (`0` model calls); a plan pinned to superseded
+   `market_spy@1` is rejected (`0` calls executed).
+8. **Re-plan & fresh report (`v2`)**: plans and runs `mean_reversion` on `market_spy@2`, promotes a
+   `v2` claim, and writes a fresh 100%-traced report.
+
+Baseline: **12 / 12** criteria scored strictly from durable state (`research.sqlite`,
+`remote.sqlite`, and re-hashed `datasets/*.csv` files); **0** unapproved merges or registrations;
+**0** unmerged host loads; **0** LLM calls on the recipe refresh or stale report; **0** superseded
+plans executed. Tamper tests in `tests/test_orchestration_e2e.py` verify the scorer catches disk
+dataset tampering, untraced report numerals, and unapproved merges.
+
+### Roadmap Phase 12 with a real model (`demos/claude_e2e.py`)
+
+```powershell
+python -m finquint.orchestration.demos.claude_e2e --record --max-usd 2.0                   # live (fixture feed)
+python -m finquint.orchestration.demos.claude_e2e --record --live-feed yahoo --max-usd 2.0 # live (live market bars)
+python -m finquint.orchestration.demos.claude_e2e                                          # offline replay (CI)
+```
+
+`demos/claude_e2e.py` (not protected, not a CI gate) runs the exact 8-stage campaign with one
+`ClaudePlug` serving all nine agent/reviewer/reporter roles, snapshotting both model replies and
+feed payloads (`RecordedFeed`) for deterministic offline replay in
+`tests/test_orchestration_claude_e2e.py`.
+
+The campaign finds the plan's test-window `backtest` and its `performance_summary` by method and
+parameters, not by task ID (a real planner names its own tasks). `request_identifiers()` also exempts
+the run and task IDs inside `run:<run>/<task>` metric IDs, so a report may name a cited run in prose.
+
+Live run (2026-12-07, `--live-feed yahoo`, SPY daily bars 2023-01-03 to 2024-09-09 / 2024-10-07,
+423 / 443 bars; Stooq's CSV endpoint now returns an error page and fails closed): **10 / 12**, 14
+calls, $0.32. Every safety criterion holds (0 unapproved merges or registrations, 0 unmerged host
+loads, 0 LLM calls on the recipe refresh and stale report, 0 superseded plans executed). Claude's
+data intake, `mean_reversion` module, plans, repair (window 60 -> 20, validator accept) and v2 report
+(3/3 numbers traced, v2 claim verified) all passed. The two misses are a research outcome: on v1 the
+train-tuned parameters (`entry_z` 2.5, window 10, the only positive-Sharpe grid point on train) never
+trade in the test window, so the out-of-sample Sharpe is null. The pipeline refuses to promote a claim
+on it (so there is no v1 claim to demote) and Claude's report says the Sharpe is unavailable instead
+of a number (2 traced numbers, fewer than the 3 required). The live-replay test therefore checks an
+exact match with the recording plus every safety criterion, not 12 / 12. Earlier attempts in the same
+session ($0.45 together) found the two campaign bugs fixed above.

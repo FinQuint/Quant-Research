@@ -24,8 +24,9 @@ executes.* No live trading; never change the numerical algorithms.
 | 7 Full-stack soak | Host `Stack`, 72 h simulated campaign with faults, durable-state scorer; then a real model (Claude first) | **Done** — simulated soak PR #22; Claude plug, sweeps, rebuild switches, Claude soak 17/17 PRs #23–#28 (e9be795) |
 | 8 Failure recovery ladder | Triage, repair agent + reflection, guards, blind validator + sampling, escalation packet, lessons/known fixes | **Done** — PR #29 (e5dfa18), eval 49/49; Claude as repair agent + validator 22/22 ($0.20), PR #30 (2fdd851) |
 | 9 Planning layer | Catalog (methods, strategy templates, pinned datasets, plan templates), planner agent, plan checks, templates | **Done** — merged to `main` as PR #33 (cb3d12c), eval 51/51; Claude as planner + reviewer 13/13 ($0.19), PR #34 (b4ce1f3) |
-| 10 Coding agent | New strategy templates only: host-built patch, scope/static/contract checks, sandboxed conformance suite, revision loop, blind code review, `agent/*` PR, human merge | **Done** (simulated agents) — merged to `main` as PR #35 (ab12da6), spec v0.8.1, ADR-023, eval 72/72; Claude as coding agent + reviewer 28/28 ($0.39), PR #37 merged (8604945); PR #38 pipeline hardening merged (e540c41), agent PR #36 CI green (human decides) |
-| 11 Data agent | Governed intake behind `DatasetCatalog`: `FeedRegistry`, intake `QuantPipeline`, deterministic data/PIT/split checks on canonical bytes, quarantine, blind data review, `SQLiteDatasetCatalog` + `CompositeDatasetCatalog`, guarded `register_dataset`, `Ingestor.on_dataset_version()`, recipes | **Done** — merged to `main` as PR #39 (c47d2ce), spec v0.9.2, ADR-024 accepted (`docs/reviews/phase11-data-agent-design-review.md` R1–R17 resolved), eval 70/70; Claude as data agent + reviewer 15/15 + 4/4 ($0.20) on `feature/claude-data` (not committed) |
+| 10 Coding agent | New strategy templates only: host-built patch, scope/static/contract checks, sandboxed conformance suite, revision loop, blind code review, `agent/*` PR, human merge | **Done** — merged to `main` as PR #35 (ab12da6), spec v0.8.1, ADR-023, eval 72/72; Claude as coding agent + reviewer 28/28 ($0.39), PR #37 merged (8604945); PR #38 pipeline hardening merged (e540c41); agent PR #36 (`agent/claude-mean-reversion`) merged (f3e207d) |
+| 11 Data agent | Governed intake behind `DatasetCatalog`: `FeedRegistry`, intake `QuantPipeline`, deterministic data/PIT/split checks on canonical bytes, quarantine, blind data review, `SQLiteDatasetCatalog` + `CompositeDatasetCatalog`, guarded `register_dataset`, `Ingestor.on_dataset_version()`, recipes | **Done** — merged to `main` as PR #39 (c47d2ce), spec v0.9.2, ADR-024 accepted (`docs/reviews/phase11-data-agent-design-review.md` R1–R17 resolved), eval 70/70; Claude as data agent + reviewer 15/15 + 4/4 ($0.20), PR #40 merged (2bef6e7) |
+| 12 End-to-end campaign & market feed | Read-only `HttpMarketFeed` (Stooq/Yahoo) + `RecordedFeed`, unified single-`Stack` composition & live merged strategy activation, protected 8-stage multi-agent eval (`evals/e2e/`), `demos/claude_e2e.py` | **Done** — spec v0.10.0, ADR-025, eval 12/12; Claude on live Yahoo SPY 10/12 ($0.32; all safety criteria pass, 2 misses = v1 strategy never trades out of sample) on `feature/e2e-campaign-and-market-feed` |
 
 Each phase is done only when its **exit test** in the spec passes. Update this table when a phase lands.
 
@@ -327,6 +328,10 @@ New decisions go here first, then into a new ADR when reviewed.
   - Schema, canonical CSV, splits & PIT in v1: daily bar datasets (`validate_bars`-compatible, `max_symbols: 1` (tune) + single-symbol input-validator guard in `planning/methods.py`) plus optional PIT columns (intake-validated only in v1). Canonical CSV: fixed column order, `(timestamp, symbol)` sort, UTC ISO-8601 `%Y-%m-%dT%H:%M:%SZ`, `float_format="%.8f"`, `\n`, UTF-8 without BOM; all checks run on the re-read canonical frame. Agent never chooses splits: derived from `TaskCard` dates or policy `default_test_fraction` (0.25); refreshes anchor `train_start`/`train_end`/`test_start` and only extend `test_end` (`> 0.40` escalates for human split roll). Host derives `decision_time` from the feed's `bar_close_rule` (policy default `"end_of_utc_day"` = `23:59:59Z`, or `"timestamp"`, or `"utc_time:HH:MM:SS"`; non-midnight raw timestamps under date rules fail closed) and rejects `decision_time > clock()` (injected `clock=`). Missing-value check runs on required columns only (`DataQualityCheck` unchanged); bar counts, gaps (`max_gap_days: 7` tune), and jumps (`max_abs_daily_return: 0.50` tune) are computed per symbol.
   - Limits (tune) in protected `configs/data_policy.json`: `max_intake_attempts` 2, `max_symbols` 1, `min_total_bars` 120, `min_train_bars` 80, `min_test_bars` 40, `test_fraction` in `[0.15, 0.40]`, `default_test_fraction` 0.25, `max_missing_fraction` 0.0, `max_abs_daily_return` 0.50, `max_gap_days` 7, `bar_close_rule` `"end_of_utc_day"`, `recipe_threshold` 3.
   - Protected paths: `src/finquint/orchestration/data` (plus `verify/data.py`, `evals/data/`, `configs/data_policy.json` under existing protected roots) must be added to `DEFAULT_PROTECTED_PATHS` and `.github/CODEOWNERS`.
+- **2026-12-07 — Phase 12 live run (user).** `request_identifiers()` (protected `knowledge/reporting.py`) also
+  exempts the run and task IDs inside `run:<run>/<task>` metric IDs. The e2e recovery stage uses the dataset's own
+  test-window close-to-close returns, not the strategy's. A real model on live data may miss research-outcome
+  criteria, so the live-replay test checks the recording match plus every safety criterion, not 12/12.
 
 ## Rules
 - Work locally on a feature branch, one roadmap phase per branch/PR into `main`. Push only when asked.
@@ -636,3 +641,17 @@ The Claude project "Agentic Workflow" keeps a mirror in `claude/session-governan
   (15/15 + 4/4). Live run (user approved): data suite 15/15 (7 calls, $0.153), reviewer suite 4/4 (2 calls, $0.051);
   every Claude intake passed checks on attempt 1, column mapping inferred from the profile, options-IV escalated,
   wrong-ticker intake rejected by the reviewer. Recordings replay offline. Real-model spend: $8.43. Not committed.
+- 2026-12-06: PR #36 (`agent/claude-mean-reversion`, f3e207d) and PR #40 (`feature/claude-data`, 2bef6e7, with pandas
+  dtype normalization 6f48c0e) merged to `main`. Built Phase 12 (`feature/e2e-campaign-and-market-feed`, spec v0.10.0,
+  ADR-025): `orchestration/data/market_feeds.py` (`MarketInstrument`, `HttpMarketFeed` Stooq/Yahoo stdlib-only,
+  `RecordedFeed` with SHA-256 verification), unified single-`Stack` auto-wiring (`registry=None` auto-builds
+  `planning_registry` over shared `CompositeDatasetCatalog` + `Stack.templates`, `activate_merged_strategy()` live-registers
+  merged templates), protected `evals/e2e/` (8-stage Data → Coding → Planning → Recovery → Reporting → Recipe Refresh →
+  Freshness → Re-plan campaign, baseline 12/12, durable-state tamper tests), `demos/claude_e2e.py`, and
+  `tests/test_orchestration_{market_feeds,e2e,claude_e2e}.py`.
+- 2026-12-07: Phase 12 reviewed and run live with Claude (`--live-feed yahoo`; Stooq now returns an error page). Fixes:
+  e2e campaign finds the OOS backtest/summary by method (Claude names its own tasks; first run crashed, $0.17),
+  recovery stage uses market returns (strategy returns were all zero), run IDs inside metric IDs are report
+  identifiers, `claude_e2e.record()` keeps spend on a crash, live instruments start 2023-01-03. Final live run 10/12,
+  $0.32, all safety criteria pass; the 2 misses are a v1 strategy that never trades out of sample (null Sharpe,
+  correctly not reported or promoted). Session spend $1.10; real-model spend $9.53.

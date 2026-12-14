@@ -23,6 +23,13 @@ from .intake import (
     intake_shape,
     make_register_tool,
 )
+from .market_feeds import (
+    HttpMarketFeed,
+    MarketInstrument,
+    RecordedFeed,
+    parse_stooq_csv,
+    parse_yahoo_chart_json,
+)
 from .policy import CONFIG_PATH, DataPolicy, validate_bar_close_rule
 from .simulated import SimulatedDataAgent, SimulatedDataReviewer
 
@@ -42,8 +49,11 @@ __all__ = [
     "FeedError",
     "FeedRegistry",
     "FetchedFeed",
+    "HttpMarketFeed",
     "LocalFeed",
+    "MarketInstrument",
     "REGISTER_DATASET",
+    "RecordedFeed",
     "SQLiteDatasetCatalog",
     "SYMBOL_RE",
     "SimulatedDataAgent",
@@ -52,6 +62,8 @@ __all__ = [
     "TamperedPendingError",
     "intake_shape",
     "make_register_tool",
+    "parse_stooq_csv",
+    "parse_yahoo_chart_json",
     "safe_frame_profile",
     "validate_bar_close_rule",
 ]

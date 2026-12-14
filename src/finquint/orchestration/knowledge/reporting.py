@@ -48,6 +48,9 @@ def request_identifiers(request):
         if tag is None:
             continue
         found.update(tag.positional)          # versions appear here as "v2", never as "2"
+        if tag.kind == "metric" and tag.positional and tag.positional[0].startswith("run:"):
+            # A cited run's ID and task ID, as the metric ID "run:<run>/<task>" shows them.
+            found.update(part for part in tag.positional[0][len("run:"):].split("/", 1) if part)
         for key in ("run", "task", "code_sha", "field"):
             if key in tag.fields:
                 found.add(tag.fields[key])

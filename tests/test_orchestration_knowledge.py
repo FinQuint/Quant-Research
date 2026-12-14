@@ -380,3 +380,16 @@ def test_derive_rejects_reserved_names_and_zero_division():
 def test_knowledge_gates_are_protected():
     assert is_protected("src/finquint/orchestration/knowledge/evidence_store.py")
     assert is_protected("src/finquint/orchestration/knowledge/reporting.py")
+
+
+def test_run_and_task_ids_inside_metric_ids_are_identifiers():
+    from finquint.orchestration.knowledge import request_identifiers
+    req = ModelRequest("r1", "t1", (Segment(SegmentRole.EVIDENCE,
+                                            "[metric run:e2e-risk-r1/vol field=volatility] 0.12\n"
+                                            "[metric run:42/7 field=x] 1.0"),),
+                       REPORT_TEXT_SCHEMA, 64)
+    ids = request_identifiers(req)
+    assert "e2e-risk-r1" in ids and "vol" in ids
+    assert "42" not in ids and "7" not in ids             # all-digit parts never exempt a number
+    rendered = render("Volatility from run e2e-risk-r1 rose 2 percent.", METRICS)
+    assert [u.text for u in check_numerals(rendered, identifiers=ids)] == ["2"]

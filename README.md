@@ -87,18 +87,18 @@ src/finquint/
 ├── agents/                 # Phase 10B capability-scoped specialist agents
 ├── evaluation/             # Phase 10C adversarial research evaluation checks
 ├── autonomous/             # Explicit SQLite workflow state machine & method registry
-└── orchestration/          # Governed agentic workflow stack (Phases 1–10):
+└── orchestration/          # Governed agentic workflow stack (Phases 1–12):
     ├── gate/               #   decide(), signed approvals, capability tokens, human gate
     ├── tools/              #   ToolRegistry, idempotency ledger, GuardedTools, OutboxWorker
-    ├── verify/             #   protected paths, lookahead/split invariants, citations, numbers, plans
+    ├── verify/             #   protected paths, lookahead/split invariants, citations, numbers, plans, data
     ├── context/            #   TaskCard, request builder, retrieval, health triggers, rebuild
     ├── knowledge/          #   AST code index, evidence promotion/demotion, placeholder reporting
     ├── models/             #   vendor-agnostic model socket, Claude plug, replay, conformance
     ├── recovery/           #   Phase 8 failure recovery ladder, guards, blind validator, lessons
     ├── planning/           #   Phase 9 dataset catalog, planner, plan review, plan templates
     ├── coding/             #   Phase 10 strategy coding agent, static checks, sandbox, conformance
-    ├── data/               #   Roadmap Phase 11 governed data agent, feeds, SQLite/Composite catalog, recipes
-    ├── evals/              #   protected golden, fault, context, numbers, soak, recovery, planning, coding, data suites
+    ├── data/               #   Phases 11–12 governed data agent, Local/Simulated/HttpMarket/Recorded feeds, SQLite catalog
+    ├── evals/              #   protected golden, fault, context, numbers, soak, recovery, planning, coding, data, e2e suites
     └── demos/              #   opt-in real-model runners and offline recordings
 configs/                    # Versioned JSON/YAML policies and dataset catalog
 datasets/                   # Pinned deterministic datasets and generators

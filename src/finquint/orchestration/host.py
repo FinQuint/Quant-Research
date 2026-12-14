@@ -29,6 +29,7 @@ import json
 from pathlib import Path
 import time
 
+from finquint import strategies
 from finquint.autonomous import AutonomousWorkflow, RunStore
 from finquint.research import ResearchStore
 
@@ -47,6 +48,7 @@ from .knowledge.evidence_store import promote
 from .knowledge.ingestion import Ingestor
 from .knowledge.metrics import CompositeMetricStore, EvidenceMetrics, ExperimentMetrics, RunOutputMetrics
 from .knowledge.reporting import ReportResult, metric_segment, request_identifiers, write_report
+from .planning.methods import planning_registry
 from .planning.planner import PlanningService
 from .scheduler import Scheduler
 from .tools.guarded import GuardedTools, OutboxWorker
@@ -147,6 +149,27 @@ class Stack:
         self.evidence = SQLiteEvidenceStore(self.db)
         self.code_root = Path(code_root) if code_root is not None else None
         self.ingestor = Ingestor(self.evidence, self.db, code_root=code_root)
+        # Build the dataset catalog and template table before registry/workflow/services so every
+        # layer (data intake, coding, planning, recovery) shares the exact same live view.
+        self.data_catalog = dataset_catalog
+        if data_policy is not None:
+            if data_feeds is None:
+                raise ValueError("data_feeds is required when data_policy is configured")
+            if not isinstance(data_policy, DataPolicy):
+                data_policy = DataPolicy.from_file(data_policy)
+            if not isinstance(dataset_catalog, (SQLiteDatasetCatalog, CompositeDatasetCatalog)):
+                dynamic = SQLiteDatasetCatalog(self.db, self.directory / "datasets", clock=clock)
+                self.data_catalog = (dynamic if dataset_catalog is None
+                                     else CompositeDatasetCatalog(dataset_catalog, dynamic))
+        dataset_catalog = self.data_catalog
+        if templates is not None:
+            self.templates = dict(templates)
+        elif coding_policy is not None and planning_policy is not None:
+            self.templates = dict(strategies.TEMPLATES)
+        else:
+            self.templates = None
+        if registry is None and planning_policy is not None and dataset_catalog is not None:
+            registry = planning_registry(dataset_catalog, self.templates)
         self.registry = registry
         self.workflow = AutonomousWorkflow(self.runs, registry, max_workers=max_workers, approvals=self.gate,
                                            tracer=self.tracer, knowledge=self.ingestor)
@@ -163,19 +186,6 @@ class Stack:
                                          policy=recovery_policy, gate=self.gate, audit=self.audit, repairer=repairer,
                                          validator=validator, pricing=pricing, clock=clock)
             self.workflow.review = self.ladder.review
-        # Build the dataset catalog once, before planning and coding, so every service reads the
-        # same catalog: with data intake on, the planner sees registered datasets (roadmap Phase 11).
-        self.data_catalog = dataset_catalog
-        if data_policy is not None:
-            if data_feeds is None:
-                raise ValueError("data_feeds is required when data_policy is configured")
-            if not isinstance(data_policy, DataPolicy):
-                data_policy = DataPolicy.from_file(data_policy)
-            if not isinstance(dataset_catalog, (SQLiteDatasetCatalog, CompositeDatasetCatalog)):
-                dynamic = SQLiteDatasetCatalog(self.db, self.directory / "datasets", clock=clock)
-                self.data_catalog = (dynamic if dataset_catalog is None
-                                     else CompositeDatasetCatalog(dataset_catalog, dynamic))
-        dataset_catalog = self.data_catalog
         self.planning = None
         if planning_policy is not None:
             if dataset_catalog is None:
@@ -184,7 +194,8 @@ class Stack:
                 planning_policy = PlanningPolicy.from_file(planning_policy)
             self.planning = PlanningService(self, catalog=dataset_catalog, policy=planning_policy,
                                             planner=planner_agent, reviewer=plan_reviewer, clock=clock,
-                                            templates=templates, pricing=pricing, cost_cap_usd=planning_cost_cap_usd)
+                                            templates=self.templates, pricing=pricing,
+                                            cost_cap_usd=planning_cost_cap_usd)
         self.coding = None
         if coding_policy is not None:
             if dataset_catalog is None or coding_sandbox is None:
@@ -193,7 +204,7 @@ class Stack:
                 coding_policy = CodingPolicy.from_file(coding_policy)
             self.coding = CodingService(self, policy=coding_policy, catalog=dataset_catalog, sandbox=coding_sandbox,
                                         coder=coder_agent, reviewer=code_reviewer, repo_root=repo_root,
-                                        templates=templates, clock=clock)
+                                        templates=self.templates, clock=clock)
         self.data = None
         if data_policy is not None:
             self.data = DataService(self, catalog=self.data_catalog, feeds=data_feeds, policy=data_policy,
@@ -284,10 +295,13 @@ class Stack:
 
     def activate_merged_strategy(self, run_id, *, code_sha=None):
         """Load an agent strategy template after a human merged its exact diff (enforces NotMerged),
-        and re-index the code tree when code_sha and code_root are configured."""
+        register it into this Stack's live template table when present, and re-index the code tree
+        when code_sha and code_root are configured."""
         if self.coding is None:
             raise ValueError("this Stack has no coding service configured")
         template = self.coding.load_merged(run_id)
+        if self.templates is not None:
+            self.templates[template.name] = template
         if code_sha is not None and self.code_root is not None:
             self.ingestor.on_code_sha(code_sha)
         return template
